@@ -118,7 +118,10 @@ TEST-OCR-002: `tests/test_ocr_diagnostics.py`에서 준비 점검과 실패 안�
 포터블 실행판은 생성하지 않는다. 입력 해시와 버전·파일 이름을 대조하고 추가 자료·링크·
 경로 탈출·기존 출력 덮어쓰기를 거부한다. 사용 안내와 모든 내부 파일의 SHA-256을 포함하고
 생성 직후 ZIP CRC와 내부 해시를 다시 확인한다. UI 미검증 후보는 후보 표시를 보존한다.
-TEST-DIST-008: `tests/test_release_zip.py`에서 변조·누락·추가파일·경로·후보 표식과 실제 CLI를 검증한다.
+
+작업 폴더에서 ZIP을 생성하고 검증을 통과하면 프로젝트의 `auto/release/<버전>/`에
+`BellalunAuto-<버전>-release.zip`으로 보관한다. 해당 버전의 Setup과 빌드 기록도 같은 폴더에 둔다.
+TEST-DIST-008은 ZIP 도구의 검증과 최종 위치 확인 절차를 설명한다.
 
 ## 3. 시스템 구성
 
@@ -156,6 +159,7 @@ UI/OCR·DB·DICOM·판정·보고 공용 계층은 core에 있다.
 | BOUNDARY | 비공개 자료 보호 |
 | QA | 처음 쓰는 QA 담당자의 검수 흐름(실행 전 확인·진행·수동 검토·결과 공유·준비 실패 해결) |
 | SPECSYNC | 동작 변경과 사양 동기화 검사 |
+| FRAME | VXvue와 같은 실행 화면·레포트 틀 유지, 처음 쓰는 사람용 공용 실행 화면 |
 
 ### REQ-REGRESSION-001 기준 체크리스트 실행
 
@@ -475,13 +479,15 @@ HTML은 복잡한 값을 접어 펼칠 수 있는 항목별 표로 표시한다.
 
 VXvue와 동일한 `core/report_layout.py` 표시 계약으로 목차·판정 배지·구조화 값·긴 비고·검색·상세 접기·인쇄를 제공한다. 외부 네트워크나 다른 저장소를 읽지 않는다.
 
+산출물은 VXvue와 같게 HTML·JSON과 체크리스트 결과 xlsx다(사용자 결정 2026-11-23, REQ-FRAME-001). CSV·TXT는 만들지 않는다. HTML 절 순서와 목차 이름은 `core/report_layout.py`의 공통 절 목록(`SECTIONS`)과 목차 함수(`standard_nav`)를 따른다.
+
 결론·전체 시간·판정 합계 다음에 실패와 수동 확인 카드를 배치한다. 전체 TC 목록에서 검색·판정 필터로 상세를 찾고 PASS 검증은 접어 둔다. 같은 TC를 반복 실행해도 각 실행의 링크는 고유하다. 필터로 숨긴 상세에 직접 이동하면 필터를 해제하고 해당 실행을 연다.
 
-값 `0`·`False`·`None`·빈 문자열을 서로 구분하고, 해제 조건·미검증 범위·원문·증거를 보존한다. 인쇄는 필터를 해제해 전체 상세를 펼치고 끝나면 화면 상태를 복구한다. 기존 JSON/CSV/TXT와 판정 기준은 바꾸지 않는다.
+값 `0`·`False`·`None`·빈 문자열을 서로 구분하고, 해제 조건·미검증 범위·원문·증거를 보존한다. 인쇄는 필터를 해제해 전체 상세를 펼치고 끝나면 화면 상태를 복구한다. 기존 JSON과 판정 기준은 바꾸지 않는다.
 
 시간 기록이 있는 TC는 단계 이름·소요 초·완료 또는 오류 상태를 표시한다.
 
-FAIL·MANUAL·BLOCKED가 있으면 사람이 직접 확인할 기준 체크리스트 Step 목록을 TXT·HTML·JSON과 체크리스트 결과의 실패·수동 열 앞에 둔다.
+FAIL·MANUAL·BLOCKED가 있으면 사람이 직접 확인할 기준 체크리스트 Step 목록을 HTML·JSON과 체크리스트 결과의 실패·수동 열 앞에 둔다.
 
 - 각 줄은 TC ID, 체크리스트 Step 번호, 구분, 그 Step의 수행 절차와 기대 결과를 먼저 쓴다. 자동화가 남긴 원인은 `자동화 참고`로 뒤에 붙인다.
 - 구분은 `자동화 중단 — 이 Step 부터 직접 수행`, `미수행 — 직접 수행`, `실패 — 직접 재확인`, `수동 확인 — 직접 확인`, `수행 불가 — 직접 수행`이다. SKIP은 넣지 않는다.
@@ -494,11 +500,11 @@ FAIL·MANUAL·BLOCKED가 있으면 사람이 직접 확인할 기준 체크리�
 #### 선행 조건
 선택한 실행 흐름의 리포트 문맥이 제공된다.
 #### 동작
-공통 HTML/TXT/CSV/JSON 리포트에 실행 환경·명령·TC 판정과 사유를 전달한다.
+공통 HTML/JSON 리포트에 실행 환경·명령·TC 판정과 사유를 전달한다.
 Windows Update는 기본기능 제목으로 오표기하지 않는다. 체크리스트 결과에서
 Fail/Manual의 이유를 전용 Comment에 쓰고 기존 수기 공용 Comment를 덮어쓰지 않는다.
 
-HTML·TXT 리포트 맨 앞에 "결론 — 한눈에 보기"를 둔다(사용자 요청 2026-11-05).
+HTML 리포트 맨 앞에 "결론 — 한눈에 보기"를 둔다(사용자 요청 2026-11-05).
 - 결론 한 문장: 성공·실패·사람 확인 건수와 새 실패가 있는지. 색으로 성공/주의/실패를 나눈다.
 - PASS가 아닌 TC마다 한 줄: 결과, 멈춘 Step과 확인 항목, 기대값과 실제값, 원인.
 - 원인은 등록된 알려진 결함이면 그 결함 설명, 아니면 판정 근거의 첫 문장이다. 리포트가 원인을 추측해 만들지 않는다.
@@ -569,7 +575,14 @@ Nuitka standalone으로 자체 진입점·core·실제 TC 시나리오를 컴파
 하나의 빌드 스크립트가 검사·컴파일·패키징을 수행한다. 도구/의존성 버전을 고정하고 버전·소스 commit·
 도구 버전·파일 목록·SHA256을 남긴다. 배포용 실행 패키지는 Setup만 만들고 포터블 ZIP은 생성하지 않는다.
 
-최종 Setup·build-info·SHA256SUMS와 후보 표식은 `release/<버전>/`에 정리한다. 컴파일 중간파일과 로그는 `--output` 작업 폴더에 둔다. 같은 버전 폴더에 이미 파일이 있으면 덮어쓰지 않고 빌드 전에 중단한다. `release/`는 사내 배포 파일이므로 Git에서 제외한다.
+등록된 벨라룬오토 프로젝트의 `auto/release/` 아래에 버전마다 폴더를 만든다. 폴더 이름은
+`build-info.json`의 버전을 그대로 쓴다. 최종 Setup·build-info·SHA256SUMS와 후보 표식을 그곳에 보관한다.
+별도 작업 트리에서 빌드한 파일도 등록된 `auto/release/<버전>/`에 모은다.
+
+컴파일 중간파일과 로그는 `--output` 작업 폴더에 둔다. 빌더는 같은 버전의 출력 폴더에
+이미 파일이 있으면 컴파일 전에 중단한다. 최종 보관 폴더의 같은 버전도 덮어쓰지 않는다.
+최신본만 남기도록 정리할 때는 빌드 기록의 생성 시각으로 최신본을 고른다. 최종 폴더에서 최신 Setup과
+ZIP을 검증한 뒤 이전 버전 폴더를 휴지통으로 보낸다. `release/`의 사내 배포 파일은 Git에서 제외한다.
 
 자체 Python 소스/바이트코드·단위시험·Git·개발 문서·중간파일·디버그 심볼을 배포하지 않는다.
 자체 소스를 추출하거나 외부 python.exe를 실행하지 않는다. 동적 TC import를 컴파일에 포함한다.
@@ -727,7 +740,7 @@ Setup 설치 → 설치된 BellalunAuto 실행 → 준비 점검 → 사용자�
 ### REQ-QA-004 결과 공유 ZIP
 
 #### 하는 일
-이번 실행의 보고서(HTML·JSON·TXT·CSV)·체크리스트 결과 XLSX·검토 기록·증거와 manifest를 하나의 ZIP으로 만든다. ZIP을 다른 PC에서 풀면 인터넷 없이 리포트와 증거 링크가 열린다.
+이번 실행의 보고서(HTML·JSON, 이전 판의 TXT·CSV가 있으면 함께)·체크리스트 결과 XLSX·검토 기록·증거와 manifest를 하나의 ZIP으로 만든다. ZIP을 다른 PC에서 풀면 인터넷 없이 리포트와 증거 링크가 열린다.
 #### 순서
 1. 만들기 전에 공유 범위를 고른다: 증거 스크린샷·DICOM(시험 환자 정보 포함), Viewer 로그 구간. 설정 파일·비밀번호는 넣지 않는다.
 2. 리포트의 증거 링크는 ZIP 안의 상대 경로로 바꾼다. 실행 환경의 절대 경로는 남겨도 링크로 쓰지 않는다.
@@ -1320,6 +1333,71 @@ No GPUS 문구만으로 결과 생성을 SKIP하거나 전체 PASS로 승격하�
 - `verified`는 단위시험 게이트 통과를 뜻한다. 설치판·실제 제품 수용은 `progress.md`와 검증 기록 문서에 따로 남긴다.
 - `autoSync`와 `autoPush`는 `false`로 둔다. 키트 관리 파일의 자동 반영 정책을 이 작업으로 바꾸지 않는다.
 
+### REQ-FRAME-001 VXvue와 공통 자동화 프레임 유지
+
+하는 일: Bellalun과 VXvue 자동화의 실행 화면·진행 표시·결과 레포트를 같은 모양으로 유지한다. 두 저장소가 같이 지키는 계약은 `frame/FRAME.md`에 있다.
+
+순서:
+
+1. `frame/frame.lock.json`의 `files`에 적힌 파일을 두 저장소에 같은 내용으로 둔다(지금은 `core/report_layout.py`, `frame/FRAME.md`, `frame/sync_check.py`).
+2. 공유 파일을 고치면 `python frame/sync_check.py --update-lock`으로 잠금 해시를 갱신한다.
+3. `python frame/sync_check.py --propagate`로 VXvue 저장소(`../../vxvue/auto`)에 복사하고, 두 저장소의 검증을 통과한 뒤 각각 커밋한다.
+
+결과: 한쪽만 고친 상태에서는 `python frame/sync_check.py`와 검증 게이트의 단위시험이 실패하고, 다른 파일과 해결 방법을 보인다.
+
+지킬 것:
+
+- 줄바꿈(CRLF/LF) 차이는 내용 차이로 보지 않는다.
+- VXvue 저장소 폴더가 이 PC에 없으면 사본 비교를 건너뛰고 안내만 출력한다. 폴더가 있는데 공유 프레임이 없으면 실패한다.
+- 공유 파일에는 제품 이름·컨트롤 ID·판정 근거를 넣지 않는다. 제품 값은 호출하는 쪽이 넘긴다.
+- 화면 흐름·레포트 절 순서·산출물의 목표와 맞추는 단계는 `frame/FRAME.md` 2·4절을 따른다. 판정 규칙과 종료 코드는 사용자 확인 없이 VXvue에 맞추지 않는다.
+
+### REQ-FRAME-002 처음 쓰는 사람용 공용 실행 화면
+
+하는 일: 설치판이나 `BellalunAuto.py`를 인자 없이 열면, 처음 쓰는 사람도 설명 없이 따라갈 수 있는 다섯 단계 화면을 보인다. VXvue 자동화와 같은 화면(`core/frame_ui.ps1`, `core/frame_ui.py`)이다.
+
+순서:
+
+1. 시작: 이 프로그램이 하는 일 세 줄, 마지막 실행 결과, "준비 점검 시작" 버튼. 첫 실행이면 설정을 자동으로 찾아 저장한 뒤 준비 점검부터 연다.
+2. 준비 점검: 맨 위 결론 한 줄과 상태·항목·확인 결과·해결 방법 표. 고칠 것이 표 위쪽에 온다. PC별 설정 입력값이 비었으면 실행 버튼을 끄고 이유를 보인다.
+3. 실행 동의: 실행 계획(`format_plan`), 준비 확인 항목, 시험 후 복원 선택(기본 켜짐), "위 변경에 동의합니다". 모든 확인 항목을 체크해야 시작 버튼이 켜진다.
+4. 진행: 단계 n/N, 지금 실행 중인 TC, 경과 시간, 최근 기록 줄, "안전한 지점에서 중단" 버튼. 엔진은 `Runs/<실행 번호>/events.jsonl`에 TC마다 한 줄을 남긴다.
+5. 결과: 큰 결론(모두 통과 / 사람이 확인할 TC 있음 / 실패 있음 / 중단 / UAC 취소), 사람이 확인할 TC와 이유, 레포트 열기·결과 폴더 열기·수동 검토·공유 ZIP 버튼.
+
+지킬 것:
+
+- 시험 실행·동의 검증·실행 기록은 기존 실행 관리(`gui.RunController`), 실행 계획(`runplan`), 실행 기록(`runs`)을 그대로 쓴다. 판정·복원 동작은 바꾸지 않는다.
+- PC별 설정·수동 검토·공유 ZIP은 기존 창을 연다.
+- 무인 실행(`--unattended`)은 원격·에이전트가 다루는 기존 화면(REQ-DIST-002, REQ-FOLLOWUP-003)을 쓴다.
+- 공용 화면을 띄우지 못하면 안내 한 줄을 출력하고 기존 화면을 연다.
+- 진행 창을 닫아도 시험은 계속되고, 시험이 끝날 때까지 진행 창을 다시 연다.
+
+### REQ-FRAME-003 설치 위치·폴더를 VXvue와 맞추기
+
+하는 일: 프로그램·설정·결과를 `C:\BellalunAuto` 한 곳에 둔다. AppData나 별도 "작업 폴더"를 쓰지 않는다(사용자 결정 2026-11-23). 공통 규칙은 `frame/FRAME.md` 2.5절이다.
+
+| 위치 | 내용 |
+|---|---|
+| `C:\BellalunAuto` | 프로그램. 관리자·SYSTEM만 고칠 수 있다. |
+| `C:\BellalunAuto\Settings\config.json` | PC별 설정 |
+| `C:\BellalunAuto\Reports`, `Evidence`, `Log` 등 | 결과·근거·기록 |
+
+순서:
+
+1. 설치 직후 관리자 권한의 설치 준비(`prepare-install`)가 예전 위치(`C:\Program Files\BellalunAuto\작업`)의 설정·결과를 새 위치로 복사한다. 이미 있는 파일은 덮어쓰지 않고 예전 폴더는 지우지 않는다(`core/frame_install.migrate`).
+2. 같은 단계에서 설치 폴더의 상속 권한을 끊고 관리자·SYSTEM만 쓰게 한다(`core/frame_install.harden`).
+3. 화면은 일반 권한으로 열리므로 데이터 폴더(`Settings`, `Reports`, `Evidence`, `Log`, `Runs`, `work`, `Cache`, `Temp`, `preservation`)에만 사용자 수정 권한을 준다. 관리자 실행 전 검사(REQ-DIST-006)는 설치 폴더를 쓸 때 이 데이터 폴더 안의 실행 파일만 막는다.
+4. 소스 실행의 기본 위치도 `C:\BellalunAuto`다. 공용 화면은 위치를 묻지 않는다.
+
+> **참고** 이 요구사항은 설치판 데이터를 설치 폴더 아래 `작업`에 두던 결정(2026-11-05, REQ-DIST-001·REQ-DIST-006)을 바꾼다.
+
+지킬 것:
+
+- 설정 파일이 예전처럼 폴더 바로 아래에만 있으면 그 파일을 계속 쓴다.
+- 직접 고른 다른 폴더를 쓰는 경우는 예전 규칙대로 그 폴더를 쓴다.
+
+이유: `C:\` 아래 새 폴더는 기본으로 "인증된 사용자 수정" 권한을 물려받는다. 그대로 두면 일반 사용자가 관리자 권한으로 도는 자동화의 실행 파일·DLL을 바꿀 수 있다.
+
 ## 6. 비기능 요구사항
 
 ### NFR-BOUNDARY-001 비공개 자료와 공개 코드 분리
@@ -1412,7 +1490,7 @@ Baseline/제품 DB 변경 및 UI 입력은 명시된 실제 검증 작업에서�
 
 - 검증 대상: REQ-REPORT-001.
 - 선행 조건: 임시 디렉터리와 합성 TC 결과.
-- 절차: `tests/test_result_reports.py`로 네 형식의 공통 문맥·판정 이유·원문 연결을 검증한다.
+- 절차: `tests/test_result_reports.py`로 HTML·JSON의 공통 문맥·판정 이유·원문 연결을 검증한다.
   기본기능/WU 메타데이터 비교에서는 각 제목·source document·source sheet와 Fail/Manual 이유를 대조한다.
 - Expected Result: 기본기능/WU 문맥이 섞이지 않고 기존 수기 Comment가 보존된다.
   기존 공통 단위 테스트만으로 WU XLSX/제목 조합 전체가 검증됐다고 주장하지 않는다.
@@ -1631,6 +1709,7 @@ USB 부재·예외·실패와 TC10의 빈/부분 결과를 확인하고 실시�
 - 대상: REQ-DIST-008.
 - 절차: `tests/test_release_zip.py`와 실제 빌드 산출물의 ZIP 생성·읽기 검사를 수행한다.
 - 기대: 입력 SHA-256·버전·후보 표식을 확인하고 ZIP CRC·모든 내부 해시가 일치한다. 변조·누락·추가 파일·기존 출력 덮어쓰기를 거부한다.
+- 보관 확인: 등록된 `auto/release/<버전>/`에 같은 빌드의 Setup과 ZIP이 있고 ZIP에 든 Setup 해시가 보관한 Setup의 해시와 일치한다.
 
 ### TEST-FOLLOWUP-004 공용 보존과 마무리 경계
 
@@ -1659,6 +1738,23 @@ USB 부재·예외·실패와 TC10의 빈/부분 결과를 확인하고 실시�
 - `tests/test_spec_sync_check.py`: 임시 Git 저장소에서 동작 파일만 바꾼 커밋의 실패, SPEC을 함께 바꾼 커밋과 정의된 REQ-ID 예외 표기의 통과, 없는 ID·사유 없는 표기의 실패, 이름 변경, 스테이징 기준 hook 판정, hook 설치·남의 hook 보존을 확인한다.
 - `tests/test_spec_trace_coverage.py`: 실제 저장소의 동작 파일이 12절에 나오는지, 제외·도입 시점 미추적 목록이 낡지 않았는지, `botyard.json`의 `verify`·`verifyTests`와 `verified` 행의 게이트 연결을 확인한다.
 - 도입할 때 각 검사를 일부러 어겨 실패하는 것을 먼저 확인했다(작업 기록은 `progress.md`).
+
+### TEST-FRAME-001 공통 프레임 사본 검사
+
+- 대상: REQ-FRAME-001.
+- `tests/test_frame_sync.py`: 이 저장소의 잠금·VXvue 사본 일치, 잠금 미갱신 실패, 형제 미반영 실패, `--propagate` 뒤 양쪽 통과, 형제만 바꾼 경우 감지, 줄바꿈 차이 무시를 임시 폴더에서 확인한다.
+
+### TEST-FRAME-002 공용 실행 화면
+
+- 대상: REQ-FRAME-002.
+- `tests/test_frame_ui.py`: 다섯 화면의 데이터, 진행 기록 줄, 창 호출·임시 파일 정리, 스크립트가 ASCII인지, 실제 WinForms로 다섯 화면을 PNG로 그리는지 확인한다.
+- `tests/test_frame_launch.py`: 문제 우선 정렬, 설정 누락 시 실행 차단, 동의 처리, 결과 화면의 확인할 TC, 엔진 진행 기록, 시작부터 결과까지 한 바퀴 흐름을 가짜 화면·실행기로 확인한다.
+
+### TEST-FRAME-003 설치 위치·권한·예전 자료 복사
+
+- 대상: REQ-FRAME-003.
+- `tests/test_frame_install.py`: 예전 폴더 복사(설정은 `Settings`로, 덮어쓰지 않음, 다시 실행해도 같음), icacls 명령, 임시 폴더에 실제 icacls를 실행한 뒤 Windows가 돌려주는 권한(상속 끊김, 데이터 폴더만 사용자 수정)을 확인한다.
+- `tests/test_distribution_runtime.py`, `tests/test_first_run.py`: 기본 위치, `Settings` 설정, 예전 설정 계속 사용, 쓰기 경로 제한, 설치 스크립트의 위치·권한 줄, 설치 준비의 복사·권한 정리 순서를 확인한다.
 
 ## 12. 요구사항 추적성
 
@@ -1723,6 +1819,9 @@ USB 부재·예외·실패와 TC10의 빈/부분 결과를 확인하고 실시�
 | REQ-SPECSYNC-001 | `tools/spec_sync_check.py`, `tools/install_git_hooks.py`, `AGENTS.md` | TEST-SPECSYNC-001; `tests/test_spec_sync_check.py` | verified |
 | REQ-SPECSYNC-002 | `tests/test_spec_trace_coverage.py`, `SPEC.md` | TEST-SPECSYNC-001; `tests/test_spec_trace_coverage.py` | verified |
 | REQ-SPECSYNC-003 | `botyard.json` | TEST-SPECSYNC-001; `tests/test_spec_trace_coverage.py` | verified |
+| REQ-FRAME-001 | `frame/sync_check.py`, `frame/frame.lock.json`, `frame/FRAME.md`, `core/report_layout.py`, `core/result.py`, `AGENTS.md` | TEST-FRAME-001; `tests/test_frame_sync.py`, `tests/test_report_layout.py`, `tests/test_result_reports.py` | verified |
+| REQ-FRAME-002 | `core/frame_ui.py`, `core/frame_ui.ps1`, `bellalunauto/frame_launch.py`, `bellalunauto/app.py`, `bellalunauto/runs.py`, `tools/build_distribution.py` | TEST-FRAME-002; `tests/test_frame_ui.py`, `tests/test_frame_launch.py`, `tests/test_distribution_build.py` | verified |
+| REQ-FRAME-003 | `core/frame_install.py`, `bellalunauto/runtime.py`, `bellalunauto/prerequisites.py`, `bellalunauto/app.py`, `bellalunauto/gui.py`, `bellalunauto/frame_launch.py`, `packaging/BellalunAuto.iss` | TEST-FRAME-003; `tests/test_frame_install.py`, `tests/test_distribution_runtime.py`, `tests/test_first_run.py` | verified |
 
 상태의 뜻:
 

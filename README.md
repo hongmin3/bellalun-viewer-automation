@@ -36,7 +36,7 @@ HTML 보고서는 VXvue와 같은 양식으로 결론·시간·실패·수동 �
 
 실행 화면의 **기본기능 체크리스트 자동화 수행** 또는 **Windows Update 체크리스트 자동화 수행**을 선택하면 해당 체크리스트만 수행합니다. 대상 Viewer·SQL·DB·Baseline 판과 변경·복구 범위를 확인한 뒤 직접 동의합니다.
 탐색기나 바로가기에서는 프로그램 창만 열도록 GUI 실행 파일로 빌드합니다. PowerShell에서 CLI를 사용할 때는 `& 'C:\Program Files\BellalunAuto\BellalunAuto.exe' --version | Out-Default`처럼 파이프로 호출해 출력과 종료를 기다립니다.
-실행 번호별 진행·보고서는 `작업/Runs/<run_id>/run.json`에 연결됩니다. 자동 실행이 끝나면
+실행 번호별 진행·보고서는 `C:\BellalunAuto\Runs\<run_id>un.json`에 연결됩니다. 자동 실행이 끝나면
 화면의 **수동 검토**에서 PASS가 아닌 TC를 확인하고 검수 완료를 별도로 기록하세요.
 **공유 ZIP**에서는 스크린샷·DICOM·Viewer 로그 구간을 선택하며, 기본은 모두 제외입니다.
 받은 파일은 `BellalunAuto.exe verify-share <ZIP 경로>`로 무결성과 상대 링크를 점검합니다.
@@ -75,10 +75,11 @@ Windows Update는 13 TC 중 PASS 10 / MANUAL 3(기존 수동 범위)으로 목�
 새 Setup은 OCR과 승인 Baseline·시험 자료를 포함하고 설치 중 실행·해시를 검사합니다. OCR이 없으면 자동 설치하며 정상 기존 OCR과 설정은 재사용합니다. 빌드와 실제 설치판 검증 상태는 [진행 기록](progress.md)에 둡니다.
 
 1. 승인된 내부 `BellalunAuto-<version>-setup.exe`를 관리자 권한(UAC [예])으로 설치합니다.
-2. 완료 화면과 `작업/install-preparation.txt`에서 준비 결과를 확인하고 "BellalunAuto 열기" 또는 시작 메뉴에서 엽니다. 신규 설정에는 탐지한 제품·OCR·Baseline 경로가 연결됩니다. 설치 중 DB 복원·제품 시험은 실행하지 않습니다.
-3. 준비 점검이 바로 보입니다. 서버 주소·시험 계정처럼 찾을 수 없는 값만 [PC별 설정]에서 입력합니다.
-4. [준비 점검]의 [FAIL] 행을 해결한 뒤 **기본기능 체크리스트 자동화 수행** 또는 **Windows Update 체크리스트 자동화 수행**을 선택합니다. 변경 범위에 직접 동의한 뒤 시험 시작 때 UAC를 승인합니다.
-5. 결과는 설치 폴더 아래 `작업\Reports`에 생깁니다. HTML 리포트 맨 위 "결론 — 한눈에 보기"에서 성공·실패와 원인을 먼저 확인합니다.
+2. 완료 화면과 `C:\BellalunAuto\install-preparation.txt`에서 준비 결과를 확인하고 "BellalunAuto 열기" 또는 시작 메뉴에서 엽니다. 신규 설정에는 탐지한 제품·OCR·Baseline 경로가 연결됩니다. 설치 중 DB 복원·제품 시험은 실행하지 않습니다.
+3. 화면 맨 위의 단계 표시(1. 시작 → 2. 준비 점검 → 3. 실행 동의 → 4. 진행 → 5. 결과)를 따라갑니다. VXvue 자동화와 같은 화면입니다(SPEC REQ-FRAME-002).
+4. 처음 실행이면 준비 점검이 바로 보입니다. 표 위쪽의 "조치 필요" 행을 해결 방법대로 고치고, 서버 주소·시험 계정처럼 찾을 수 없는 값만 [PC별 설정]에서 입력한 뒤 [다시 점검]을 누릅니다.
+5. **기본기능 체크리스트** 또는 **Windows Update 체크리스트**를 고르고, 실행 전 확인 화면의 항목을 모두 체크해 동의한 뒤 시험 시작 때 UAC를 승인합니다.
+6. 진행 화면에서 지금 실행 중인 TC와 단계 n/N을 봅니다. 끝나면 결과 화면이 열려 사람이 확인할 TC와 레포트 열기 버튼을 보입니다. 결과는 `C:\BellalunAuto\Reports`에, 설정은 `C:\BellalunAuto\Settings\config.json`에 있습니다. 예전 판(`C:\Program Files\BellalunAuto\작업`)의 설정·결과는 업데이트 때 복사됩니다(SPEC REQ-FRAME-003).
 
 ```powershell
 BellalunAuto.exe --version
@@ -93,8 +94,9 @@ BellalunAuto.exe run-winupdate
 
 사내 체크리스트·사양서·매뉴얼·Baseline이 든 설치 파일은 공개 저장소나 공개 Release에 올리지 않습니다.
 정식 배포의 기준 버전은 `1.0.0`입니다. 내부 개발 검증판은 `1.0.0.001` 형식을 사용합니다.
-최종 Setup과 설치용 ZIP은 등록된 `auto/release/<버전>/`에 정리합니다. 최종 배포 승인은 별도입니다.
-배포용 실행 패키지는 Setup만 생성하며 포터블 ZIP은 만들지 않습니다.
+배포용 Setup과 설치용 ZIP은 등록된 `auto/release/<버전>/`에 보관합니다. 별도 작업 트리에서
+빌드한 파일도 이 경로에 모읍니다. 후보 빌드는 수용을 통과할 때까지 후보 표시를 유지합니다.
+ZIP 생성 절차는 [배포 안내](docs/distribution-guide.md)를 참고합니다.
 아래는 소스 저장소를 사용하는 개발·유지보수 안내입니다.
 
 ## 0. 온보딩 요약 — 5분 안에 전체 그림
@@ -139,7 +141,7 @@ Bellalun Viewer\
    ├─ config.example.json    설정 템플릿 (config.json 은 커밋하지 않는다)
    ├─ AGENTS.md              저장소 작업 규칙
    ├─ NEXT_WORK.md           현재 상태와 다음 할 일
-   ├─ Reports\               리포트 4종 + 체크리스트 결과 xlsx   ┐
+   ├─ Reports\               리포트 2종 + 체크리스트 결과 xlsx   ┐
    ├─ Evidence\              단계별 캡처·크롭 (판정 근거 이미지)  │ 전부
    └─ work\ Temp\ Log\ Cache\  런타임 산출물                      ┘ 커밋 제외
 ```
@@ -201,7 +203,7 @@ DB를 기준 스냅샷으로 복원 → 시험 파라미터 재생성
   → DICOM Print 실제 출력 + 출력물 웹 프리뷰 OCR 대조
   → Export(Normal/Anonymous), Reject·Restore, 계정·권한, Setting Export/Import
   → XIPL 연동 7종(2D/3D 영상처리 파라미터 왕복 검증)
-  → 리포트 4종(HTML·CSV·JSON·TXT) + 체크리스트 xlsx 결과 기록
+  → 리포트(HTML·JSON) + 체크리스트 xlsx 결과 기록
 ```
 
 **회귀와 별개로 도는 단독 점검** — 설치 패키지가 사양·매뉴얼대로 구성됐는지
@@ -218,7 +220,7 @@ python run.py verify-install-package
   → Input License(Hardware Key·18자 4-5-4-5 구조 확인 → **사람이 직접 입력**할 때까지 대기)
   → Summary(스크롤하며 선택한 값이 그대로 실렸는지 대조. 라이선스는 입력 여부와
      형식만 보고 값은 가려서 기록) → **여기서 멈춘다**
-  → 리포트 4종 + 선택 옵션 JSON(설치 후 대조용) + 화면 캡처
+  → 리포트(HTML·JSON) + 선택 옵션 JSON(설치 후 대조용) + 화면 캡처
 ```
 
 **Windows Update 호환성 검증 체크리스트 자동화** — OS 업데이트 후 제품이 여전히

@@ -33,21 +33,32 @@ Setup은 파일 복사 뒤 OCR 실행·언어 파일과 승인 자료 SHA-256을
    [PC별 설정 → DICOM 서버 설정]에서 웹 호스트·웹 포트와 Viewer 등록용 포트·AE Title을 확인한다.
 5. [준비 점검]의 첫 줄이 "시험을 시작할 수 있습니다"인지 본다. 그 뒤 기본기능 전체 또는 Windows Update 전체를 실행한다.
    시험을 시작할 때 UAC로 관리자 권한을 요청한다. 취소하면 시험을 시작하지 않는다(REQ-DIST-006).
-6. 설치 폴더 아래 `작업`(기본 `C:\Program Files\BellalunAuto\작업`)의 Reports/Evidence/Log에서 결과를 확인한다. 리포트 맨 위 "결론 — 한눈에 보기"를 먼저 읽는다. FAIL/MANUAL/SKIP을 PASS로 해석하지 않는다.
+6. 설치 폴더 `C:\BellalunAuto`의 Reports/Evidence/Log에서 결과를 확인한다. 설정은 `C:\BellalunAuto\Settings\config.json`이다(REQ-FRAME-003). 리포트 맨 위 "결론 — 한눈에 보기"를 먼저 읽는다. FAIL/MANUAL/SKIP을 PASS로 해석하지 않는다.
 
 설치 후 새 CMD/PowerShell의 `BellalunAuto --version`과 Win+R의 `BellalunAuto`를 사용할 수 있다.
 기존 셸은 다시 열어 PATH 변경을 받는다. 기존 PATH의 같은 항목은 대소문자·인용부호·마지막 구분자를
 정규화하여 중복 추가하지 않는다. 다른 PATH 항목의 순서와 문자열은 보존한다.
 업데이트는 같은 AppId로 같은 위치에 수행하고, 설치 폴더의 `resources`는 새 판으로 통째로 바꾼다. 제거는 설치 프로그램이 추가했다고 기록한 PATH 토큰만 제거하며,
-`작업` 폴더의 설정·결과·증거를 지우지 않는다. Setup은 `작업` 폴더에만 Users 수정 권한을 준다. 설치 직후 제품 시험은 자동 실행하지 않는다.
+설정·결과·증거 폴더(Settings, Reports, Evidence, Log, Runs 등)를 지우지 않는다. Setup은 이 데이터 폴더에만 Users 수정 권한을 주고, 설치 준비가 설치 폴더 자체의 상속 쓰기 권한을 끊는다. 예전 `C:\Program Files\BellalunAuto\작업`의 자료는 새 위치로 복사하고 예전 폴더는 지우지 않는다. 설치 직후 제품 시험은 자동 실행하지 않는다.
 
 포터블 ZIP은 생성·배포하지 않는다. 팀원은 Setup을 사용한다. 2026-11-09 요청부터 Setup·build-info·체크섬·후보 표식·사용 안내를 묶는 설치용 릴리즈 ZIP을 지원한다.
 
+등록된 `auto` 폴더에서 실행한다. 아래 예시의 버전을 `build-info.json` 값으로 바꾼다.
+별도 작업 트리의 빌드에는 그 빌드의 버전 형식을 지원하는 작업 트리의 `tools/release_zip.py`를 사용한다.
+
 ```powershell
-python tools/release_zip.py --release release/1.0.3 --output <새 폴더>/BellalunAuto-1.0.3-release.zip
+$version = '1.0.3'
+$release = (Resolve-Path -LiteralPath "release/$version").Path
+$stage = Join-Path (Get-Location).Path ("work/release-zip-" + [Guid]::NewGuid())
+New-Item -ItemType Directory -Path $stage -ErrorAction Stop | Out-Null
+$name = "BellalunAuto-$version-release.zip"
+$zip = Join-Path $stage $name
+python tools/release_zip.py --release $release --output $zip
+if ($LASTEXITCODE -ne 0) { throw '릴리즈 ZIP 생성 실패' }
+[IO.File]::Move($zip, (Join-Path $release $name))
 ```
 
-입력 폴더는 Setup 빌더가 만든 버전별 폴더다. 추가 파일·변조·누락·기존 ZIP 덮어쓰기를 거부한다.
+입력 폴더에는 Setup과 빌드 기록만 있어야 한다. 추가 파일·변조·누락·기존 ZIP 덮어쓰기를 거부한다.
 후보 표시를 보존하고 ZIP CRC·내부 모든 파일 SHA-256을 검사한다. ZIP은 사내 자료를 포함하므로 공개 Release에 올리지 않는다.
 OCR 환경 지문과 실패 해결은 [OCR 안내](ocr-portability.md)를 따른다.
 
@@ -195,14 +206,18 @@ Baseline/PROCEDURE.bak
 현재 개인 설정·DB·환자자료·결과·증거를 포함하지 않는다.
 명시된 제3자 패키지 디렉터리의 해당 패키지 자료와 라이선스는 허용한다.
 
-최종 배포 파일은 `release/<version>/`에 둔다. 같은 버전 폴더가 비어 있지 않으면 컴파일 전에 중단한다. 컴파일·검증에 쓰는 `--output`은 이 폴더와 구분한다. 현재 파일은 [설치 준비 검증](setup-preparation-validation.md)을 따른다.
+최종 배포 경로는 등록된 `auto/release/<버전>/`이다. 별도 작업 트리에서 빌드했으면 빌더가 만든
+버전 폴더를 등록된 `auto/release/` 아래로 옮긴 뒤 ZIP을 만든다. 같은 버전 폴더가 이미 있으면
+기존 파일을 보존한다. 이전 설치판의 기록은 [설치 준비 검증](setup-preparation-validation.md)에서 확인할 수 있다.
 
 버전은 [REQ-OFFICIAL-003](../SPEC.md#req-official-003-개발-검증판-버전-식별)을 따른다. 정식 표시는 `1.0.0`, 첫 개발 검증판 표시는 `1.0.0.001`이다. Windows 숫자형 버전은 각각 `1.0.0.0`, `1.0.0.1`이다.
 같은 기준 버전의 다음 검증판에는 새 개발 번호를 쓴다. 표시 버전은 Setup·EXE 화면·CLI에 나오며,
 빌드 정보와 실행 보고서에서 두 값을 대조한다. 단독 전체 WF·WU 게이트는 실행 로그가 알린
 제품 실행 ID로 감독 기록과 원본 보고서를 확인한다.
 
-빌드 출력은 다음과 같다. Setup·외부build-info·SHA256SUMS와 후보 표식만 `release/<version>/`로 옮긴다. standalone 폴더와 중간파일은 `--output`에 남는다.
+Setup·외부 build-info·SHA256SUMS·후보 표식·검증된 ZIP은 버전 폴더에 둔다.
+standalone 폴더와 중간파일은 빌드의 `--output`에 둔다. 최신본만 남기도록 정리할 때는
+빌드 시각을 비교하고 최신 폴더의 Setup과 ZIP을 대조한 뒤 이전 버전 폴더를 휴지통으로 보낸다.
 
 - `BellalunAuto-<version>/`: 검사한 동일 standalone 배포 폴더.
 - `BellalunAuto-<version>-setup.exe`: 동일 폴더를 담은 설치 프로그램.
