@@ -15,6 +15,7 @@ import re
 import subprocess
 import tempfile
 
+from core.atomic_metadata import replace_metadata
 from core.run_preservation import snapshot, _check_path
 
 ACTIONS = {'install', 'upgrade', 'uninstall'}
@@ -181,7 +182,7 @@ def _write_record(path, record, *, create=False):
             json.dump(record, stream, ensure_ascii=False, indent=2)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
+        replace_metadata(temporary, path)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)

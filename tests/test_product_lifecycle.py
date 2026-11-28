@@ -1,6 +1,7 @@
 """Validates: REQ-FOLLOWUP-002. 실제 제품 대신 hash 고정 Python stub만 실행한다."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -8,6 +9,31 @@ import pytest
 
 from core import product_lifecycle as lifecycle
 from core.run_preservation import RunPreservation
+
+
+def test_execution_record_retries_a_transient_windows_read_lock(tmp_path, monkeypatch):
+    if os.name != 'nt':
+        pytest.skip('Windows 실행 기록 교체 잠금 시험')
+    record = tmp_path / 'execution.json'
+    lifecycle._write_record(record, {'step': 'before'}, create=True)
+    real_replace = os.replace
+    moves = []
+
+    def replace(source, destination):
+        assert destination == record
+        moves.append((source, destination))
+        if len(moves) == 1:
+            assert json.loads(record.read_bytes())['step'] == 'before'
+            error = PermissionError('일시적 읽기 핸들 충돌')
+            error.winerror = 5
+            raise error
+        return real_replace(source, destination)
+
+    monkeypatch.setattr(os, 'replace', replace)
+    lifecycle._write_record(record, {'step': 'after'})
+    assert len(moves) == 2 and moves[0] == moves[1]
+    assert json.loads(record.read_bytes())['step'] == 'after'
+    assert list(tmp_path.iterdir()) == [record]
 
 
 def digest(path):

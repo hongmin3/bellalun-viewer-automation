@@ -4,6 +4,9 @@ Validates: REQ-FOLLOWUP-004
 """
 import json
 import os
+from pathlib import Path
+
+import pytest
 
 from core.preservation_retention import (DEFAULT_KEEP_RUNS, PRUNING_DIR, keep_runs_from_options,
                                          prune_old_runs)
@@ -82,6 +85,29 @@ def test_unfinished_runs_are_never_counted_or_removed(tmp_path):
     assert summary["removed"] == [ids[2]]
     assert sorted(p.name for p in preservation.iterdir()) == sorted([ids[0], ids[1], ids[3], broken.name])
     assert _holdings(tmp_path, ids[0]) and _holdings(tmp_path, ids[1])
+
+
+def test_local_image_restore_retries_a_transient_windows_directory_lock(tmp_path, monkeypatch):
+    if os.name != 'nt':
+        pytest.skip('Windows 폴더 이동 잠금 시험')
+    real_replace = os.replace
+    moves = []
+
+    def replace(source, destination):
+        if Path(source).name == 'Image' and Path(destination).name.startswith('.Image.bellalun-'):
+            moves.append((source, destination))
+            if len(moves) == 1:
+                error = PermissionError('일시적 읽기 핸들 충돌')
+                error.winerror = 5
+                raise error
+        return real_replace(source, destination)
+
+    monkeypatch.setattr(os, 'replace', replace)
+    run_id = '20261121-050000-bbbb0005'
+    _finished_local_run(tmp_path, run_id)
+    assert len(moves) == 2 and moves[0] == moves[1]
+    assert (moves[0][1] / f'generated-{run_id}.dcm').read_bytes() == b'x' * 100
+    assert list((tmp_path / 'product' / 'Image').iterdir()) == [tmp_path / 'product' / 'Image' / 'existing']
 
 
 def test_shared_store_copy_of_a_removed_run_is_removed_too(tmp_path):

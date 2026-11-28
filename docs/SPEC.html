@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="botyard render-spec-html v8">
 <meta name="spec-html-renderer" content="v8">
-<meta name="spec-source-sha256" content="e0c19d36a138c92bb548735d850516188c98e22325b6d418422556f63ef20866">
+<meta name="spec-source-sha256" content="2f51d5ad83c4b32c2abf9556eb89eaec6511ec390a7697e5318c0b170f5e960e">
 <title>Bellalun Viewer 자동화 사양서</title>
 <style>:root{--bg:#f7f8fa;--panel:#fff;--text:#1d2330;--muted:#5d6678;--line:#e2e6ee;--accent:#2f6fde;--code:#f1f3f7;
 --req:#2f6fde;--nfr:#8a4fd8;--test:#15907a;--draft:#8a93a6;--implemented:#c98a12;--verified:#1f9d55;--deprecated:#c2413a;--active:#2f6fde;
@@ -2333,8 +2333,9 @@ WU_01은 사람이 직접 하는 TC라 SKIP으로 기록하고(<a class="idref" 
 <section class="card kind-req" id="REQ-FOLLOWUP-002">
 <h3><span class="idtag">REQ-FOLLOWUP-002</span> 준비·설치·효율·원격 실행</h3>
 <div class="card-meta"><span class="badge st-verified">verified</span><span class="meta"><b>구현</b> <code>bellalunauto/qa_dialogs.py</code>, <code>core/product_lifecycle.py</code>, <code>core/release_note_baseline.py</code>, <code>core/performance.py</code>, <code>core/failure_evidence.py</code>, <code>remote/coordinator.py</code>, <code>remote/bundles.py</code>, <code>remote/interlock.py</code>, <code>remote/service.py</code>, <code>remote/result_views.py</code>, <code>remote/winrm_executor.py</code>, <code>tools/scope_summary.py</code></span><span class="meta"><b>테스트</b> <code>tests/test_qa_dialogs.py</code>, <code>tests/test_product_lifecycle.py</code>, <code>tests/test_release_note_baseline.py</code>, <code>tests/test_remote_execution.py</code>, <code>tests/test_remote_result_paths.py</code>, <code>tests/test_performance_followup.py</code>, <code>tests/test_environment_failure_gate.py</code></span></div>
-<details class="history"><summary>변경 이력 4</summary>
+<details class="history"><summary>변경 이력 5</summary>
 <ul>
+<li><span class="hist">내부 검증판 1.0.0.018 (2026-11-29)</span> <a class="idref" href="#REQ-FOLLOWUP-002">REQ-FOLLOWUP-002</a>: 제품 설치·제거 실행 기록 교체 중 일시적인 Windows 읽기 잠금은 최대 2초 동안 다시 시도한다.</li>
 <li><span class="hist">2026-11-16 소스 — 동작 변경과 SPEC 동기화 검사</span> <a class="idref" href="#REQ-SPECSYNC-002">REQ-SPECSYNC-002</a>: 동작 파일이 12절 추적표에 나오는지 단위시험으로 확인한다. 도입 때 근거 없이 매핑할 수 없던 52개는 줄이기만 하는 목록에 남겼다. <a class="idref" href="#REQ-FOLLOWUP-002">REQ-FOLLOWUP-002</a> 본문이 정의한 원격 실행 모듈 5개와 그 시험, <code>Validates:</code> 표기가 있는 시험 1개는 12절에 넣었다.</li>
 <li><span class="hist">2026-11-15 문서 정리 — 후속 안정화의 구현·검증 범위 연결</span> <a class="idref" href="#REQ-FOLLOWUP-001">REQ-FOLLOWUP-001</a>, <a class="idref" href="#REQ-FOLLOWUP-002">REQ-FOLLOWUP-002</a>, <a class="idref" href="#REQ-FOLLOWUP-003">REQ-FOLLOWUP-003</a>, <a class="idref" href="#REQ-FOLLOWUP-004">REQ-FOLLOWUP-004</a>, <a class="idref" href="#REQ-TCUP-005">REQ-TCUP-005</a>: P1–P14·공용 보존·판정 수정의 요구사항·구현·시험·실물 확인 범위를 연결했다. 기존 사양과 판정은 유지하며 1.0.18 전체 수용 미완료와 이전1.0.17 결과를 구분한다.</li>
 <li><span class="hist">1.0.12 후보 — 2026-11-13 실행 보존과 후속 개선</span> <a class="idref" href="#REQ-FOLLOWUP-002">REQ-FOLLOWUP-002</a>: 준비 결과·해결 안내 통합, 승인 Release Note 추출과 실제 설치 구성 관찰, 검증 프로필 기반 제품 수명주기 CLI, 원인 증거·UI 비용 계측, 범위 문서 생성과 원격 실행 기반을 추가했다. 실제 제품 설치·제거·서버 배포와 Windows 원격 실행 수용은 미수행이다.</li>
@@ -2342,6 +2343,7 @@ WU_01은 사람이 직접 하는 TC라 SKIP으로 기록하고(<a class="idref" 
 </ul>
 </details>
 <p>기존 diagnostics의 원인/해결 안내를 동의 화면에 통합하고 설정 미입력과 연결 실패를 구분한다. 승인된 Release Note가 없을 때도 실제 설치 구성을 기록하되 판정은 미확인으로 유지한다. 제품 설치/Upgrade/Uninstall은 검증된 패키지/인자와 백업·복구 계획 및 사람의 실행 승인에 연결한다. 환경 입력이 없으면 차단하며 추측한 무인 인자를 실행하지 않는다.</p>
+<p>제품 설치·업그레이드·제거 실행 기록을 교체할 때 일시적인 Windows 파일 잠금만 최대 2초 동안 재시도한다. 교체가 완료될 때까지 직전 기록을 유지한다.</p>
 <p>공용 탐색과 기동 시간을 기록해 측정된 병목을 개선한다. 등급 문서는 자동화 범위 원본과 대조한다. 원격 실행은 고정 코드/런타임 지문·PC별 잠금·로그인한 대화형 세션·결과 회수·취소·실행 신원 검증을 제공하며 서버 계정/접속 정책이 미설정이면 차단한다. 제품 FAIL 판정은 완화하지 않는다.</p>
 <p>같은 실행 묶음은 해시를 확인한 PC 사본을 재사용한다. 대용량 묶음은 인증된 HTTPS로 전송하며 필요한 설정이 없으면 차단한다. 실행 중 진행 상태와 최근 로그를 전달한다. 기본 실행 제한은 6시간이고, 최장 예상 시간을 설정하면 제한까지 충분한 여유가 있는지 검사한다. 시작 후 정리·복원 완료를 확인하지 못하면 PC와 공용 잠금을 유지한다.</p>
 </section>
@@ -2402,7 +2404,7 @@ WU_01은 사람이 직접 하는 TC라 SKIP으로 기록하고(<a class="idref" 
 <div class="card-meta"><span class="badge st-verified">verified</span><span class="meta"><b>구현</b> <code>core/run_preservation.py</code>, <code>core/preservation_retention.py</code>, <code>core/atomic_metadata.py</code>, <code>bellalunauto/runs.py</code>, <code>core/preservation_storage.py</code>, <code>core/resource_budget.py</code>, <code>core/execution_session.py</code>, <code>bellalunauto/gui.py</code>, <code>tools/recover_preservation.py</code></span><span class="meta"><b>테스트</b> <a class="idref" href="#TEST-FOLLOWUP-004">TEST-FOLLOWUP-004</a>; <code>tests/test_shared_preservation.py</code>, <code>tests/test_atomic_metadata.py</code>, <code>tests/test_image_cleanup.py</code>, <code>tests/test_resource_budget.py</code>, <code>tests/test_execution_session.py</code>, <code>tests/test_preservation_settings.py</code>, <code>tests/test_recover_preservation_cli.py</code>, <code>tests/test_preservation_retention.py</code></span><span class="meta"><b>참조됨</b> <a class="idref" href="#REQ-DIST-004">REQ-DIST-004</a>, <a class="idref" href="#REQ-SPEEDUP-001">REQ-SPEEDUP-001</a>, <a class="idref" href="#REQ-SPEEDUP-002">REQ-SPEEDUP-002</a>, <a class="idref" href="#REQ-SPEEDUP-006">REQ-SPEEDUP-006</a>, <a class="idref" href="#REQ-SPEEDUP-007">REQ-SPEEDUP-007</a>, <a class="idref" href="#TEST-FOLLOWUP-004">TEST-FOLLOWUP-004</a></span></div>
 <details class="history"><summary>변경 이력 10</summary>
 <ul>
-<li><span class="hist">내부 검증판 1.0.0.018 (2026-11-29)</span> <a class="idref" href="#REQ-FOLLOWUP-004">REQ-FOLLOWUP-004</a>: 복원 중 Windows 읽기 잠금이 폴더 격리를 잠시 막으면 원본과 격리 위치를 확인하고 이동을 다시 시도한다.</li>
+<li><span class="hist">내부 검증판 1.0.0.018 (2026-11-29)</span> <a class="idref" href="#REQ-FOLLOWUP-004">REQ-FOLLOWUP-004</a>: 로컬·공용 복원에서 Windows 읽기 잠금이 폴더 격리를 잠시 막으면 원본과 격리 위치를 확인하고 이동을 다시 시도한다.</li>
 <li><span class="hist">보존본 최근 3회만 유지 (2026-11-25)</span> <a class="idref" href="#REQ-FOLLOWUP-004">REQ-FOLLOWUP-004</a>: 실행이 끝나면 마무리된 실행의 보존본을 최근 3회(설정 <code>preservation.keep_runs</code>)만 남기고, 더 오래된 실행의 <code>preservation/&lt;실행&gt;</code>, 제품 데이터 폴더 옆 격리 사본(<code>.Image.bellalun-&lt;실행&gt;-…</code> 등), 공용 저장소 사본을 지운다(사용자 결정 2026-11-25). 마무리되지 않은 실행은 지우지 않고, 지우다 멈춘 것은 다음 정리 때 이어서 지운다. 정리 결과는 <code>restoration.json</code>의 <code>retention</code>에 남는다.</li>
 <li><span class="hist">2026-11-15 문서 정리 — 후속 안정화의 구현·검증 범위 연결</span> <a class="idref" href="#REQ-FOLLOWUP-001">REQ-FOLLOWUP-001</a>, <a class="idref" href="#REQ-FOLLOWUP-002">REQ-FOLLOWUP-002</a>, <a class="idref" href="#REQ-FOLLOWUP-003">REQ-FOLLOWUP-003</a>, <a class="idref" href="#REQ-FOLLOWUP-004">REQ-FOLLOWUP-004</a>, <a class="idref" href="#REQ-TCUP-005">REQ-TCUP-005</a>: P1–P14·공용 보존·판정 수정의 요구사항·구현·시험·실물 확인 범위를 연결했다. 기존 사양과 판정은 유지하며 1.0.18 전체 수용 미완료와 이전1.0.17 결과를 구분한다.</li>
 <li><span class="hist">1.0.17 후보 — 메타데이터 교체와 읽기 경합 보완</span> <a class="idref" href="#REQ-FOLLOWUP-004">REQ-FOLLOWUP-004</a>: Windows 읽기 핸들이 열린 메타데이터를 교체할 때 발생하는 오류5·32·33만 2초 예산으로 재시도한다. 읽기가 끝나면 같은 임시 파일을 원자적으로 교체하며, 영구 오류에서는 기존 파일과 실패 판정을 유지한다. journal·실행 기록 두 쓰기 경로에 적용하며 데이터 파일·DB 복원은 바꾸지 않는다.</li>
@@ -2435,7 +2437,7 @@ WU_01은 사람이 직접 하는 TC라 SKIP으로 기록하고(<a class="idref" 
 복원 중 파일 접근 오류에는 errno·winerror와 첫 미완료 작업의 상대 위치·단계를 기록한다.
 절대경로와 예외 문구를 진단 필드에 복제하지 않으며 오류 판정·보존 정책은 유지한다.
 오류 경로가 이 실행의 journal·manifest 경로와 정확히 일치하면 고정된 역할 이름도 기록한다.
-Windows에서 폴더 격리 중 읽기 잠금 오류(5·32·33)가 나면 최대 2초간 같은 이동을 다시 시도한다. 다시 이동하기 전에 원본이 검증한 내용과 같은지, 격리 위치가 비어 있는지 확인한다.
+Windows에서 로컬 또는 공용 보존의 폴더 격리 중 읽기 잠금 오류(5·32·33)가 나면 최대 2초간 같은 이동을 다시 시도한다. 다시 이동하기 전에 원본이 검증한 내용과 같은지, 격리 위치가 비어 있는지 확인한다.
 Windows에서 읽기 핸들과 메타데이터 교체가 겹쳐 오류5·32·33이 발생하면 작성한 같은 임시 파일을
 같은 대상에 재시도한다. 재시도 예산은2초, 간격은0.05초다. 다른 오류나 예산 초과는 원래 오류로
 중단하며 이전 파일을 유지한다. 데이터 파일 격리·DB 복원에 이 재시도를 확장하지 않는다.</p>

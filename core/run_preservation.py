@@ -14,6 +14,7 @@ from pathlib import PurePosixPath, PureWindowsPath
 import re
 import shutil
 import stat
+import time
 
 from core.atomic_metadata import replace_metadata
 
@@ -24,6 +25,27 @@ class PreservationError(RuntimeError):
 
 class RecoveryRequired(PreservationError):
     pass
+
+
+def _move_preserved(source, destination, current):
+    """검증한 폴더를 같은 볼륨의 격리 위치로 원자적으로 옮긴다."""
+    deadline = time.monotonic() + 2.0
+    while True:
+        try:
+            os.replace(source, destination)
+            return
+        except OSError as error:
+            if (os.name != 'nt' or current.get('root_file')
+                    or getattr(error, 'winerror', None) not in {5, 32, 33}):
+                raise
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise
+            time.sleep(min(.05, remaining))
+            if _check_path(destination).exists() or snapshot(source) != current:
+                raise PreservationError("보관 후 격리 위치 또는 대상이 변경되었습니다")
+            if time.monotonic() >= deadline:
+                raise
 
 
 def _absolute(path):
@@ -376,7 +398,7 @@ class RunPreservation:
                 if current["exists"]:
                     if snapshot(source) != current:
                         raise PreservationError("보존 이동 전에 원본이 변경되었습니다")
-                    os.replace(source, holding)  # 같은 볼륨의 원자적 이동, 원본 자동 삭제 없음
+                    _move_preserved(source, holding, current)
                 operation["phase"] = "moved"
                 self._save("restoring")
                 _copy_tree(self.run_dir / "before" / name, source, before)
