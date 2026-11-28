@@ -11,6 +11,53 @@ import unittest
 from bellalunauto import frame_launch as fl
 
 
+def test_settings_flow_keeps_draft_across_sections_and_saves_only_on_confirmation(tmp_path, monkeypatch):
+    import os
+    from types import SimpleNamespace
+    from bellalunauto import gui
+
+    layout = SimpleNamespace(workspace=tmp_path, config_path=tmp_path / 'config.json')
+    original = {'viewer': {'login': {'password': '이전 합성값'}}, 'other': {'keep': 42}}
+    layout.config_path.write_text(json.dumps(original), encoding='utf-8')
+    monkeypatch.setattr(gui, 'validate_config', lambda config: ['시험 자료를 입력하세요.'])
+    original_replace = os.replace
+    attempts = []
+
+    def replace(source, destination):
+        attempts.append(destination)
+        if os.name == 'nt' and len(attempts) == 1:
+            error = PermissionError('파일을 다른 프로세스가 잠시 읽고 있습니다.')
+            error.winerror = 5
+            raise error
+        return original_replace(source, destination)
+
+    monkeypatch.setattr(os, 'replace', replace)
+    answers = iter([
+        {'action': 'section', 'fields': {'section': '시험 로그인', 'sql_server': ' 새 인스턴스 '}},
+        {'action': 'save', 'fields': {'viewer.login.password': ' 새 합성값 '}},
+        {'action': 'cancel'},
+        {'action': 'save', 'fields': {}},
+        {'action': 'start'},
+    ])
+    screens = []
+
+    def show(data):
+        screens.append(data)
+        assert json.loads(layout.config_path.read_text(encoding='utf-8')) == original
+        response = next(answers, None)
+        assert response is not None, data.get('headline')
+        return response
+
+    updated = fl.settings_flow(layout, original, show)
+    assert updated['sql_server'] == '새 인스턴스'
+    assert updated['viewer']['login']['password'] == ' 새 합성값 '
+    assert updated['other'] == original['other']
+    assert json.loads(layout.config_path.read_text(encoding='utf-8')) == updated
+    assert [screen['screen'] for screen in screens] == ['form', 'form', 'confirm', 'form', 'confirm']
+    assert '새 합성값' not in str(screens[2])
+    assert attempts == [layout.config_path] * (2 if os.name == 'nt' else 1)
+
+
 class FakeRecord:
     def __init__(self, folder, data, rows=()):
         self.path = Path(folder) / 'Runs' / data['run_id'] / 'run.json'

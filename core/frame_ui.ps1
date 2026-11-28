@@ -1,12 +1,19 @@
 # Shared Bellalun/VXvue launcher screens (frame/FRAME.md 2.2, REQ-FRAME-001).
 # ASCII only: every visible string comes from the Python JSON payload (core/frame_ui.py).
-# Screens: home, inspect, confirm, progress, result. Answer JSON is written to -Out.
-param([string]$In, [string]$Out, [string]$Snapshot = '')
+# Answer JSON is written to -Out or returned through stdout with -Stdio.
+param([string]$In, [string]$Out, [string]$Snapshot = '', [switch]$Stdio)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
-$d = [IO.File]::ReadAllText($In, [Text.Encoding]::UTF8) | ConvertFrom-Json
+$wireEncoding = New-Object Text.UTF8Encoding($false)
+if ($Stdio) {
+    [Console]::InputEncoding = $wireEncoding
+    [Console]::OutputEncoding = $wireEncoding
+    $d = [Console]::In.ReadToEnd() | ConvertFrom-Json
+} else {
+    $d = [IO.File]::ReadAllText($In, [Text.Encoding]::UTF8) | ConvertFrom-Json
+}
 $script:answer = @{action = 'close'}
 
 function Rgb($hex) { [Drawing.ColorTranslator]::FromHtml($hex) }
@@ -294,6 +301,7 @@ switch ($d.screen) {
                 }
             } else {
                 $editor = New-Object Windows.Forms.TextBox
+                $editor.UseSystemPasswordChar = $field.kind -eq 'password'
                 $editor.Multiline = $field.kind -eq 'multiline'
                 if ($editor.Multiline) {
                     $editor.Height = 100
@@ -305,6 +313,24 @@ switch ($d.screen) {
             $editor.Width = $width
             $body.Controls.Add($editor)
             $script:fields[$field.key] = $editor
+            if ($field.kind -in @('file', 'dir', 'storage_dir')) {
+                $browse = New-Object Windows.Forms.Button
+                $browse.Text = $field.browse_label
+                $browse.AutoSize = $true
+                $browse.Tag = @{ editor = $editor; pickFile = $field.kind -eq 'file' }
+                $browse.Add_Click({
+                    $options = $this.Tag
+                    $dialog = if ($options.pickFile) { New-Object Windows.Forms.OpenFileDialog } else {
+                        New-Object Windows.Forms.FolderBrowserDialog
+                    }
+                    try {
+                        if ($dialog.ShowDialog($f) -eq 'OK') {
+                            $options.editor.Text = if ($options.pickFile) { $dialog.FileName } else { $dialog.SelectedPath }
+                        }
+                    } finally { $dialog.Dispose() }
+                })
+                $body.Controls.Add($browse)
+            }
         }
     }
     'result' {
@@ -386,5 +412,5 @@ if ($Snapshot) {
 [void]$f.ShowDialog()
 if ($script:resultCloseReason) { $script:answer.auto_close_reason = $script:resultCloseReason }
 $json = $script:answer | ConvertTo-Json -Compress -Depth 6
-[IO.File]::WriteAllText($Out, $json, (New-Object Text.UTF8Encoding($false)))
+if ($Stdio) { [Console]::Out.WriteLine($json) } else { [IO.File]::WriteAllText($Out, $json, $wireEncoding) }
 $f.Dispose()

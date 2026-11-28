@@ -3,7 +3,7 @@
 
 1. 시작 → 2. 준비 점검 → 3. 실행 동의 → 4. 진행 → 5. 결과.
 시험 실행·동의 검증·실행 기록은 기존 `gui.RunController`·`runplan`·`runs`를 그대로 쓴다.
-PC별 설정은 기존 창을 열고, 수동 검토와 공유 ZIP 범위 선택은 공용 화면을 쓴다. 무인 실행(`--unattended`)도 정상 완주 뒤 공용 결과 화면을 쓴다.
+PC별 설정, 수동 검토와 공유 ZIP 범위 선택은 공용 화면을 쓴다. 무인 실행(`--unattended`)도 정상 완주 뒤 공용 결과 화면을 쓴다.
 """
 from __future__ import annotations
 
@@ -233,6 +233,57 @@ def create_share(record, target, answer, create=None, verify=None):
     return target, list(verify(str(target)) or [])
 
 
+def settings_flow(layout, config, show):
+    from . import gui
+    from .runtime import save_config
+
+    fields = gui.form_fields(config)
+    sections = list(dict.fromkeys(item[0] for item in fields))
+    section = sections[0]
+    values = {}
+    for _, key, _, kind in fields:
+        initial = gui._get(config, key) or ''
+        values[key] = '' if kind == 'storage_dir' and not isinstance(initial, str) else str(initial)
+    headline = {'text': '설정 저장을 누르면 이 PC의 설정에 반영합니다.', 'level': 'info'}
+    buttons = [ui.button('save', '설정 저장', primary=True),
+               ui.button('detect', '자동 탐지 / 입력 확인'), ui.button('close', '취소')]
+
+    while True:
+        editors = [{'key': 'section', 'label': '설정 항목', 'kind': 'choice', 'value': section,
+                    'choices': sections, 'change_action': 'section'}]
+        visible = {key for group, key, _, _ in fields if group == section}
+        for group, key, label, kind in fields:
+            if key not in visible:
+                continue
+            editor_kind = kind if kind in {'password', 'file', 'dir', 'storage_dir'} else 'text'
+            editors.append({'key': key, 'label': label, 'kind': editor_kind, 'value': values[key],
+                            'browse_label': '찾기'})
+        answer = show(ui.form(product_label(), 'PC별 설정', headline, editors, buttons))
+        action = answer.get('action')
+        if action not in {'section', 'save', 'detect'}:
+            return None
+        edits = answer.get('fields') or {}
+        values.update({key: value for key, value in edits.items() if key in visible})
+        if action == 'section':
+            if edits.get('section') in sections:
+                section = edits['section']
+            continue
+        try:
+            draft = gui.merge_form_config(config, values)
+            if action == 'detect':
+                values.update(gui.detect_settings(draft))
+                headline = {'text': '찾은 로컬 경로를 입력했습니다. 저장을 누르면 반영됩니다.', 'level': 'info'}
+                continue
+            errors = gui.validate_config(draft)
+            if errors and show(ui.confirm(product_label(), '미완성 설정 저장', errors, [],
+                                          '현재 설정 저장', '입력 계속')).get('action') != 'start':
+                continue
+            save_config(layout, draft)
+            return draft
+        except (OSError, ValueError) as error:
+            headline = {'text': gui.secret_redactor(config)(str(error)), 'level': 'bad'}
+
+
 def review_flow(record, show):
     from .qa_dialogs import review_report
     from .review_drafts import ReviewDrafts
@@ -321,7 +372,10 @@ def launch(layout, workspace_chosen=False, show=ui.show):
 
     def secondary(action, record=None):
         if action == 'settings':
-            updated = _with_tk(lambda root: gui._settings_dialog(root, layout, controller.config))
+            try:
+                updated = settings_flow(layout, controller.config, show)
+            except RuntimeError:
+                updated = _with_tk(lambda root: gui._settings_dialog(root, layout, controller.config))
             if updated is not None:
                 controller.config = updated
         elif action in ('review', 'share'):

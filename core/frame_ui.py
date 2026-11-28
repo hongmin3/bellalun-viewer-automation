@@ -170,15 +170,27 @@ def append_event(path, tc_id, message, index=None, total=None):
 
 def show(data, snapshot=None, runner=subprocess.run):
     """창을 띄우고 사람이 고른 결과 dict를 준다. `snapshot`이 있으면 그린 화면을 PNG로 저장하고 바로 닫는다."""
+    command = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', SCRIPT]
+    if snapshot:
+        command += ['-Snapshot', os.path.abspath(snapshot)]
+    if data.get('screen') == 'form' and any(field.get('kind') == 'password' for field in data['fields']):
+        proc = runner(command + ['-Stdio'], input=json.dumps(data, ensure_ascii=False).encode('utf-8'),
+                      capture_output=True, creationflags=0x08000000)
+        if proc.returncode:
+            raise RuntimeError('비밀번호 입력 화면을 띄우지 못했습니다(종료 %s).' % proc.returncode)
+        try:
+            answer = json.loads(proc.stdout)
+        except (TypeError, ValueError):
+            raise RuntimeError('비밀번호 입력 화면의 응답을 읽지 못했습니다.') from None
+        if not isinstance(answer, dict):
+            raise RuntimeError('비밀번호 입력 화면의 응답을 읽지 못했습니다.')
+        return answer
     folder = tempfile.mkdtemp(prefix='frame_ui_')
     src, out = os.path.join(folder, 'in.json'), os.path.join(folder, 'out.json')
     try:
         with open(src, 'w', encoding='utf-8') as stream:
             json.dump(data, stream, ensure_ascii=False)
-        command = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', SCRIPT,
-                   '-In', src, '-Out', out]
-        if snapshot:
-            command += ['-Snapshot', os.path.abspath(snapshot)]
+        command += ['-In', src, '-Out', out]
         # 세 표준 핸들을 모두 정한다. 콘솔 없는 설치판의 잘못된 입력 핸들을 물려받지 않는다.
         proc = runner(command, stdin=subprocess.DEVNULL, capture_output=True, creationflags=0x08000000)
         if proc.returncode != 0 or not os.path.isfile(out):

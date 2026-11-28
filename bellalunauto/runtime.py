@@ -14,6 +14,8 @@ import sys
 import tempfile
 from typing import Iterable
 
+from core.atomic_metadata import replace_metadata
+
 
 @dataclass(frozen=True)
 class Layout:
@@ -194,7 +196,7 @@ def _atomic_json(path: Path, value: dict) -> None:
             target.write(serialized)
             target.flush()
             os.fsync(target.fileno())
-        os.replace(temporary, path)
+        replace_metadata(temporary, path)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
