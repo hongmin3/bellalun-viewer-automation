@@ -3,6 +3,7 @@
 
 Validates: REQ-FRAME-002
 """
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ import subprocess
 import tempfile
 import unittest
 
-from core import frame_ui as ui
+from core import frame_drive, frame_ui as ui
 
 
 class ScreenDataTests(unittest.TestCase):
@@ -122,6 +123,26 @@ class RenderTests(unittest.TestCase):
         answer = ui.show(data, runner=bounded_run)
         self.assertEqual('auto_closed', answer['action'])
         self.assertEqual('expired', answer['auto_close_reason'])
+
+    def test_form_returns_text_multiline_and_choice(self):
+        product = '공용 검토 입력 검증'
+        data = ui.form(product, '수동 검토', {'text': '검토 중', 'level': 'info'}, [
+            {'key': 'name', 'label': '검토자', 'value': '시험', 'kind': 'text'},
+            {'key': 'note', 'label': '의견', 'value': '첫 줄\n둘째 줄', 'kind': 'multiline'},
+            {'key': 'result', 'label': '검토 결과', 'value': '완료', 'kind': 'choice', 'choices': ['', '완료']},
+        ], [ui.button('save', '저장')])
+
+        def bounded_run(command, **kwargs):
+            return subprocess.run(command, timeout=20, **kwargs)
+
+        with ThreadPoolExecutor() as pool:
+            answer = pool.submit(ui.show, data, runner=bounded_run)
+            found = frame_drive.wait_screen(product, ['결과'], 8)
+            self.assertIsNotNone(found)
+            frame_drive.click(found[0], '저장', timeout=4)
+            response = answer.result(timeout=8)
+        self.assertEqual('save', response['action'])
+        self.assertEqual({'name': '시험', 'note': '첫 줄\n둘째 줄', 'result': '완료'}, response['fields'])
 
     def test_each_screen_renders_to_png(self):
         screens = {

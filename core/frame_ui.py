@@ -21,7 +21,7 @@ import tempfile
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'frame_ui.ps1')
 
 STEPS = ('시작', '준비 점검', '실행 동의', '진행', '결과')
-SCREENS = {'home': 0, 'inspect': 1, 'confirm': 2, 'progress': 3, 'result': 4}
+SCREENS = {'home': 0, 'inspect': 1, 'confirm': 2, 'progress': 3, 'result': 4, 'form': 4}
 
 # 화면 색. 판정 색은 레포트 배지(core/report_layout.py)와 같다.
 PALETTE = {
@@ -127,6 +127,17 @@ def result(product, heading, headline, lines, rows, buttons, *, auto_close_secon
             'stopped_title_format': '{0} · 자동 닫기 꺼짐(사람이 조작함)',
             'stop_label': '자동 닫기 멈춤',
         }
+    return data
+
+
+def form(product, heading, headline, fields, buttons):
+    """결과 단계의 보조 입력 창. 응답의 `fields`에 필드별로 입력한 값을 돌려준다.
+
+    필드: key, label, value, kind(text, multiline, choice), 선택적으로 choices와 change_action.
+    선택지를 바꿀 때 즉시 값을 돌려주려면 해당 필드에 change_action을 지정한다.
+    """
+    data = _base('form', product, heading)
+    data.update(headline=headline, fields=list(fields), buttons=list(buttons))
     return data
 
 

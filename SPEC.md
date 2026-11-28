@@ -846,6 +846,7 @@ Setup 설치 → 설치된 BellalunAuto 실행 → 준비 점검 → 사용자�
 1. PASS가 아닌 TC마다 검토 결과(확인 완료·결함 등록·재시험 필요)와 의견을 쓴다. 결함 번호를 적을 수 있다.
 2. 검토자 이름을 적고 "검수 완료"를 누르면 모든 대상 TC에 검토 결과가 있어야 한다. 없으면 완료하지 않는다.
 3. 상태는 세 가지로 구분한다: 자동 실행 완료(검토 전), 검토 중, 검수 완료.
+4. 검토 중 다른 TC를 선택하거나 저장 조건을 충족하지 못해도 창을 닫기 전까지 입력값을 유지한다.
 
 ### REQ-QA-004 결과 공유 ZIP
 
@@ -1490,7 +1491,7 @@ No GPUS 문구만으로 결과 생성을 SKIP하거나 전체 PASS로 승격하�
 지킬 것:
 
 - 시험 실행·동의 검증·실행 기록은 기존 실행 관리(`gui.RunController`), 실행 계획(`runplan`), 실행 기록(`runs`)을 그대로 쓴다. 판정·복원 동작은 바꾸지 않는다.
-- PC별 설정·수동 검토·공유 ZIP은 기존 창을 연다.
+- PC별 설정은 기존 창을 연다. 수동 검토는 공용 입력 화면을 쓰며, 공용 화면을 열 수 없으면 기존 검토 창을 연다. 공유 ZIP의 범위는 공용 확인 화면에서 선택한다.
 - 무인 실행(`--unattended`)의 준비·실행은 원격·에이전트가 다루는 기존 화면(REQ-DIST-002)을 쓰고, 정상 완주 후 자동 닫기 조건을 만족하면 공용 결과 화면을 연다(REQ-FOLLOWUP-003).
 - 공용 화면을 띄우지 못하면 안내 한 줄을 출력하고 기존 화면을 연다.
 - 진행 창을 닫아도 시험은 계속되고, 시험이 끝날 때까지 진행 창을 다시 연다.
@@ -1971,7 +1972,7 @@ USB 부재·예외·실패와 TC10의 빈/부분 결과를 확인하고 실시�
 | REQ-TCUP-004 | `core/run_preparation.py`, `bellalunauto/qa_dialogs.py`, `bellalunauto/gui.py`, `run.py` | TEST-TCUP-001; `tests/test_run_preparation.py`, `tests/test_qa_dialogs.py` | verified |
 | REQ-QA-001 | `bellalunauto/runplan.py`, `bellalunauto/qa_dialogs.py`, `bellalunauto/gui.py`, `bellalunauto/runs.py` | TEST-QA-001; `tests/test_runplan.py`, `tests/test_qa_runs.py` | verified |
 | REQ-QA-002 | `bellalunauto/runs.py`, `bellalunauto/gui.py`, `bellalunauto/app.py`, `bellalunauto/frame_launch.py`, `run.py`(WU 부분 결과 포함), `core/wu_chain.py` | TEST-QA-002; `tests/test_qa_runs.py`, `tests/test_verdict_criteria.py`, `tests/test_user_stop.py`, `tests/test_combined_run.py` | verified |
-| REQ-QA-003 | `bellalunauto/runs.py`, `bellalunauto/qa_dialogs.py`, `bellalunauto/gui.py` | TEST-QA-003; `tests/test_qa_runs.py`, `tests/test_manual_review.py` | verified |
+| REQ-QA-003 | `bellalunauto/runs.py`, `bellalunauto/qa_dialogs.py`, `bellalunauto/gui.py`, `bellalunauto/frame_launch.py`, `bellalunauto/review_drafts.py` | TEST-QA-003; `tests/test_qa_runs.py`, `tests/test_manual_review.py`, `tests/test_review_drafts.py` | verified |
 | REQ-QA-004 | `bellalunauto/share.py`, `bellalunauto/qa_dialogs.py`, `bellalunauto/gui.py`, `bellalunauto/frame_launch.py` | TEST-QA-004; `tests/test_share_package.py`, `tests/test_frame_launch.py` | verified |
 | REQ-QA-005 | `bellalunauto/qa_dialogs.py`, `bellalunauto/gui.py`, `bellalunauto/app.py`, `core/preflight.py` | TEST-QA-005; `tests/test_qa_runs.py`, `tests/test_first_run.py`, `tests/test_distribution_app.py`, `tests/test_preflight.py`, `tests/test_screen_contract.py`, `tests/test_console_stdin.py`, `tests/test_xipl_gate.py` | verified |
 | REQ-REGRESSION-001 | `run.py`, `automation_scope.json`, `core/automation_health.py`, `core/printscp.py`, `tests/workflow08.py`, `core/flows.py`, `core/ui.py`, `core/result.py`, `core/xipl.py`, `core/viewer_processing.py`, `tests/workflow01.py`, `tests/workflow02.py`, `tests/workflow09.py`, `tests/workflow15.py`, `tests/xipl_flows.py`, `tests/winupdate.py` | TEST-REGRESSION-001; `tests/test_workflow02_acquisition.py`, `tests/test_automation_health.py`, `tests/test_focus_recovery.py`, `tests/test_pointer_safety.py`, `tests/test_environment_failure_gate.py`, `tests/test_result_reports.py`, `tests/test_scheduled_date.py`, `tests/test_workflow09_recon_scope.py`, `tests/test_xipl_study_selection.py`, `tests/test_send_recovery.py`, `tests/test_preview_readiness.py`, `tests/test_printscp_jobs.py`, `tests/test_xipl_step_selection.py`, `tests/test_xipl_apply_click.py`, `tests/test_xipl_save_dialog.py`, `tests/test_xipl_addin_pointer.py` | verified |

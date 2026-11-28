@@ -127,6 +127,18 @@ function Selected-Options {
 }
 function Finish-With($action) {
     $script:answer = @{action = $action; options = (Selected-Options)}
+    if ($d.screen -eq 'form') {
+        $values = @{}
+        foreach ($key in $script:fields.Keys) {
+            $editor = $script:fields[$key]
+            if ($editor -is [Windows.Forms.ComboBox]) {
+                $values[$key] = if ($editor.SelectedIndex -ge 0) { [string]$editor.SelectedItem } else { '' }
+            } else {
+                $values[$key] = $editor.Text.Replace("`r`n", "`n")
+            }
+        }
+        $script:answer.fields = $values
+    }
     if ($d.screen -eq 'confirm') {
         $keys = @(); for ($i = 0; $i -lt $checks.Items.Count; $i++) { if ($checks.GetItemChecked($i)) { $keys += $d.checks[$i].key } }
         $values = @{}; foreach ($k in $script:toggles.Keys) { $values[$k] = $script:toggles[$k].Checked }
@@ -265,6 +277,35 @@ switch ($d.screen) {
             $footer.Controls.Add($stop)
         }
         if ($d.minimized -and -not $Snapshot) { $f.WindowState = 'Minimized'; $f.ShowInTaskbar = $true }
+    }
+    'form' {
+        Add-Banner $d.headline.text $d.headline.level | Out-Null
+        $script:fields = @{}
+        foreach ($field in @($d.fields)) {
+            Add-Text $field.label 10 $true | Out-Null
+            if ($field.kind -eq 'choice') {
+                $editor = New-Object Windows.Forms.ComboBox
+                $editor.DropDownStyle = 'DropDownList'
+                foreach ($choice in @($field.choices)) { [void]$editor.Items.Add([string]$choice) }
+                $editor.SelectedIndex = $editor.Items.IndexOf([string]$field.value)
+                if ($field.change_action) {
+                    $editor.Tag = $field.change_action
+                    $editor.Add_SelectionChangeCommitted({ Finish-With $this.Tag })
+                }
+            } else {
+                $editor = New-Object Windows.Forms.TextBox
+                $editor.Multiline = $field.kind -eq 'multiline'
+                if ($editor.Multiline) {
+                    $editor.Height = 100
+                    $editor.ScrollBars = 'Vertical'
+                    $editor.AcceptsReturn = $true
+                }
+                $editor.Text = ([string]$field.value -replace "`r?`n", "`r`n")
+            }
+            $editor.Width = $width
+            $body.Controls.Add($editor)
+            $script:fields[$field.key] = $editor
+        }
     }
     'result' {
         Add-Banner $d.headline.text $d.headline.level | Out-Null

@@ -45,10 +45,12 @@ TC와 Step 판정 값은 `PASS`, `FAIL`, `MANUAL`, `SKIP`, `BLOCKED` 다섯 가�
 
 | 파일 | 하는 일 |
 |---|---|
-| `core/frame_ui.ps1` | Windows PowerShell 5.1의 WinForms로 다섯 화면을 그린다. ASCII로만 쓰고 보이는 글자는 모두 JSON으로 받는다. `-Snapshot <png>`이면 그린 화면을 저장하고 바로 닫는다. |
-| `core/frame_ui.py` | 화면별 데이터(`home`·`inspect`·`confirm`·`progress`·`result`)를 만들고 창을 띄운다(`show`). 화면 맨 위의 단계 표시, 색(`PALETTE`, 레포트 배지와 같은 색), 결과 결론 문장(`outcome_headline`)을 정한다. |
+| `core/frame_ui.ps1` | Windows PowerShell 5.1의 WinForms로 다섯 단계와 보조 입력 화면을 그린다. ASCII로만 쓰고 보이는 글자는 모두 JSON으로 받는다. `-Snapshot <png>`이면 그린 화면을 저장하고 바로 닫는다. |
+| `core/frame_ui.py` | 화면별 데이터(`home`·`inspect`·`confirm`·`progress`·`result`, 보조 입력 `form`)를 만들고 창을 띄운다(`show`). 화면 맨 위의 단계 표시, 색(`PALETTE`, 레포트 배지와 같은 색), 결과 결론 문장(`outcome_headline`)을 정한다. |
 
 제품 코드는 점검 결과·실행 대상·동의 항목·결과 행을 이 함수들에 넘기기만 한다. 제품마다 다른 선택값(VXvue의 모드·테마)은 `inspect(options=..., views=...)`로 넘긴다.
+
+보조 입력 화면은 글자, 여러 줄 글자, 목록 선택을 받는다. 저장 버튼이나 선택 변경을 누르면 그 시점의 입력값을 제품 코드로 돌려준다. 제품 코드는 저장 조건을 검사하고 검토 대상 전환이나 오류 때 입력한 값을 유지한다.
 
 ### 2.3 진행 기록
 
@@ -225,7 +227,7 @@ GUI 검증 후보와 게시한 파일이 다른 경우 양쪽의 해시를 별�
 | 2 | 레포트 통일: Bellalun CSV·TXT 중단, 공통 절 목록(`SECTIONS`)으로 목차·순서 통일, VXvue 체크리스트 xlsx를 결과와 같은 폴더·같은 시각 이름으로 저장 | 완료 |
 | 3 | 공용 WinForms 실행 화면(2.2)과 진행 기록(2.3). 사람이 여는 기본 흐름을 두 제품 모두 이 화면으로 바꿈(Bellalun `bellalunauto/frame_launch.py`, VXvue `core/frame_vxvue.py`) | 완료 |
 | 3-위치 | 설치 위치·폴더 통일(2.5), 설치 폴더 권한 정리, 예전 위치 자료 복사 | 완료(설치판 수용 확인 전) |
-| 3-후속 | Bellalun 공유 ZIP 범위 선택은 공용 확인 화면으로 옮겼다(2026-11-27). 공용 결과 화면에 자동 닫기를 추가하고 Bellalun 무인 정상 완료 결과와 VXvue 기본 결과 렌더러에 연결했다. Bellalun의 PC별 설정·수동 검토·무인 실행 중 화면, VXvue의 상세 설정·이력·PC 준비·회차별 결과 화면은 입력 칸·목록 선택과 함께 이어서 옮긴다. | 진행 |
+| 3-후속 | Bellalun 공유 ZIP 범위 선택과 수동 검토를 공용 화면에 연결했다. 공용 결과에 자동 닫기를 추가하고 Bellalun 무인 정상 완료 결과와 VXvue 기본 결과 렌더러에 연결했다. Bellalun PC별 설정·무인 실행 중 화면과 VXvue 상세 설정·이력·PC 준비·회차별 결과 화면 이전이 남았다. | 진행 |
 | 4 | 각 제품 EXE로 화면·레포트·설치 위치 수용 확인(실행 전 사용자 승인) | 예정 |
 | 5 | 체크리스트 TC 대응과 결과 xlsx "결과 요약" 시트, 판정 뜻 공통 문장(2.6) | 완료 |
 | 6 | 설치판 GUI 최종 검증(2.7): 공용 조작기, 제품별 GUI 실행 도구와 게이트 | Bellalun 완료, VXvue 진행 |

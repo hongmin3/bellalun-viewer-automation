@@ -40,7 +40,7 @@ HTML 보고서는 VXvue와 같은 양식으로 결론·시간·실패·수동 �
 탐색기나 바로가기에서는 프로그램 창만 열도록 GUI 실행 파일로 빌드합니다. PowerShell에서 CLI를 사용할 때는 `& 'C:\Program Files\BellalunAuto\BellalunAuto.exe' --version | Out-Default`처럼 파이프로 호출해 출력과 종료를 기다립니다.
 실행 번호별 진행·보고서는 `C:\BellalunAuto\Runs\<run_id>
 un.json`에 연결됩니다. 자동 실행이 끝나면
-화면의 **수동 검토**에서 PASS가 아닌 TC를 확인하고 검수 완료를 별도로 기록하세요.
+화면의 **수동 검토**에서 PASS가 아닌 TC를 확인하세요. TC를 바꿔도 열린 창의 입력값이 유지됩니다. 작업을 이어가려면 **검토 중 저장**, 모든 대상의 확인을 마쳤으면 **검수 완료**를 누르세요.
 **공유 ZIP**에서는 스크린샷·DICOM·Viewer 로그 구간을 선택하며, 기본은 모두 제외입니다.
 받은 파일은 `BellalunAuto.exe verify-share <ZIP 경로>`로 무결성과 상대 링크를 점검합니다.
 준비 실패는 **준비 점검 → 실패 행 선택 → 설정 화면 열기 → 다시 점검** 순서로 해결합니다.

@@ -880,10 +880,17 @@ def launch(layout, workspace_chosen=False, unattended=None) -> int:
         return controller.record or latest_run(layout.workspace)
 
     def review():
+        from core import frame_ui
+        from .frame_launch import review_flow
         from .qa_dialogs import review_run
         record = selected_record()
         if record:
-            review_run(root, record)
+            try:
+                review_flow(record, frame_ui.show)
+            except RuntimeError:
+                review_run(root, record)
+            except (OSError, ValueError) as error:
+                messagebox.showerror('검토 읽기 실패', str(error), parent=root)
         else:
             messagebox.showinfo('수동 검토', '저장된 실행 기록이 없습니다.', parent=root)
 

@@ -3,7 +3,7 @@
 
 1. 시작 → 2. 준비 점검 → 3. 실행 동의 → 4. 진행 → 5. 결과.
 시험 실행·동의 검증·실행 기록은 기존 `gui.RunController`·`runplan`·`runs`를 그대로 쓴다.
-PC별 설정·수동 검토는 기존 창을 열고, 공유 ZIP 범위 선택은 공용 확인 화면을 쓴다. 무인 실행(`--unattended`)도 정상 완주 뒤 공용 결과 화면을 쓴다.
+PC별 설정은 기존 창을 열고, 수동 검토와 공유 ZIP 범위 선택은 공용 화면을 쓴다. 무인 실행(`--unattended`)도 정상 완주 뒤 공용 결과 화면을 쓴다.
 """
 from __future__ import annotations
 
@@ -233,8 +233,52 @@ def create_share(record, target, answer, create=None, verify=None):
     return target, list(verify(str(target)) or [])
 
 
+def review_flow(record, show):
+    from .qa_dialogs import review_report
+    from .review_drafts import ReviewDrafts
+
+    review = ReviewDrafts(record)
+    headline = {'text': record.data['review_status'], 'level': 'info'}
+    report = review_report(record)
+    buttons = [ui.button('save', '검토 중 저장'), ui.button('complete', '검수 완료', primary=True),
+               ui.button('report', '리포트에서 PASS/FAIL 반영(브라우저)', enabled=bool(report), open_path=report),
+               ui.button('close', '닫기')]
+
+    def field(key, label, value, kind='text', **options):
+        return dict(key=key, label=label, value=value, kind=kind, **options)
+
+    while True:
+        fields = [field('reviewer', '검토자 이름', review.reviewer)]
+        entry = review.current
+        if review.targets:
+            results = ('확인 완료', '결함 등록', '재시험 필요')
+            fields += [
+                field('tc', '검토 대상 TC', review.target, 'choice',
+                      choices=list(review.targets), change_action='select'),
+                field('result', '검토 결과', entry['result'], 'choice', choices=['', *results]),
+                field('comment', '의견', entry['comment'], 'multiline'),
+                field('issue', '결함 번호', entry['issue']),
+            ]
+        answer = show(ui.form(product_label(), f"수동 검토 · {record.data['run_id']}",
+                              headline, fields, buttons))
+        action = answer.get('action')
+        if action not in {'select', 'save', 'complete'}:
+            return
+        values = answer['fields']
+        review.edit(values.get('reviewer', ''), values.get('result', ''),
+                    values.get('comment', ''), values.get('issue', ''))
+        try:
+            if action == 'select':
+                review.select(values['tc'])
+            else:
+                review.save(complete=action == 'complete')
+            headline = {'text': record.data['review_status'], 'level': 'info'}
+        except (OSError, ValueError) as error:
+            headline = {'text': str(error), 'level': 'bad'}
+
+
 def _with_tk(callback):
-    """기존 Tk 보조 창(설정·검토·공유)을 연다. 부모 창은 투명하게 두어 보조 창이 가려지지 않게 한다."""
+    """기존 Tk 보조 창을 연다. 부모 창은 투명하게 두어 보조 창이 가려지지 않게 한다."""
     import tkinter as tk
     root = tk.Tk()
     root.geometry('1x1+0+0')
@@ -303,8 +347,13 @@ def launch(layout, workspace_chosen=False, show=ui.show):
                                        [ui.button('folder', '폴더 열기', open_path=path.parent),
                                         ui.button('back', '확인', primary=True)]))
                 return
-            from .qa_dialogs import review_run
-            _with_tk(lambda root: review_run(root, record))
+            try:
+                review_flow(record, show)
+            except RuntimeError:
+                from .qa_dialogs import review_run
+                _with_tk(lambda root: review_run(root, record))
+            except (OSError, ValueError) as error:
+                notify('검토 읽기 실패', str(error))
         elif action == 'results':
             folder = Path(layout.workspace) / 'Reports'
             folder.mkdir(parents=True, exist_ok=True)

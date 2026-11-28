@@ -11,10 +11,10 @@
     "core/frame_evidence.py": "912274c156ab28c2bdd37c1b9d48fc5ccdb0490ef330db53e0b8048899b2cc6f",
     "core/frame_install.py": "77a729b4b65c3f4d45c2de4986b88140a91eff6143d575d793b56ad749da491b",
     "core/frame_ocr.py": "2e3897161fbd29636088fe5b1a23d599b3c250ad3286b667a8222c0109dc9119",
-    "core/frame_ui.ps1": "6d067e5dd21b5efdd2847da03137962ebf7cbb1c53c723964fbc08744105da94",
-    "core/frame_ui.py": "e31a780c793fb2501498b2ceb49704ee8c308ba30a7827537db2e6ea002d3134",
+    "core/frame_ui.ps1": "a30fd9cc6e731574df7fc66f980771bd16e585ee1d567f6986a7623e3b95003d",
+    "core/frame_ui.py": "e8b19b0e17203e9fc3d4553f91ef67112a4bbe08f3cd819f949f309b163dec29",
     "core/report_layout.py": "d711bb9e30d3ff300afa066f1e96ac299f05c3b4baa180b6097354776fa97b7b",
-    "frame/FRAME.md": "504e9a764087e7f6fae11c000fefd0b77a086f0bc065553d0f0e586376399b47",
+    "frame/FRAME.md": "82286b3f87e8d165c99440a9f890ff3921172a8a6d73de1c1d88ae950e9359f1",
     "frame/sync_check.py": "8c04d69c98ad78729e2cc77ca2755c3ea834f06b2fceb312c2d4ccf4f918b186"
   }
 }
