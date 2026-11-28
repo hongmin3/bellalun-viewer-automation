@@ -72,6 +72,19 @@ def find_run_record(workspace, command, run_id, gui_pid):
     return path if read_run_record(path, command, run_id, gui_pid) is not None else None
 
 
+def _report_evidence(rows):
+    for row in rows:
+        yield from row.get('evidence') or []
+        for check in row.get('checks') or []:
+            reading = check.get('reading_evidence') or {}
+            for key in ('rows', 'context'):
+                for item in reading.get(key) or []:
+                    for field in ('image', 'source_image'):
+                        value = item.get(field)
+                        if isinstance(value, str) and value and not value.startswith('data:'):
+                            yield value
+
+
 def collect_gui_result(result, workspace, command, out_dir, record_path):
     """Collect only the artifacts attributed to this completed run by the engine."""
     workspace = Path(workspace)
@@ -109,11 +122,10 @@ def collect_gui_result(result, workspace, command, out_dir, record_path):
                 'resumed', 'resume_count', 'reused_stages', 'stage_trips', 'checkpoint')
                 if key in meta})
             evidence_root = (workspace / 'Evidence').resolve()
-            for row in source.get('results', []):
-                for item in row.get('evidence') or []:
-                    evidence = (workspace / item).resolve()
-                    if evidence.is_relative_to(evidence_root) and evidence.is_file():
-                        paths.append(evidence)
+            for item in _report_evidence(source.get('results') or []):
+                evidence = (workspace / item).resolve()
+                if evidence.is_relative_to(evidence_root) and evidence.is_file():
+                    paths.append(evidence)
     result['snapshot'] = snapshot_files(workspace, paths, Path(out_dir) / 'snapshots' / command)
     result['completed'] = bool(report and result.get('log') and result['snapshot']['verified'])
     return result

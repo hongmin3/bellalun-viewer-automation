@@ -79,6 +79,17 @@ def test_gui_collects_only_report_log_and_checkpoint_evidence_from_its_run(tmp_p
     reports = tmp_path / 'Reports'
     reports.mkdir()
     rows = [{'tc_id': f'TC_WindowsUpdate_{i:02}', 'verdict': 'PASS'} for i in range(1, 14)]
+    evidence = tmp_path / 'Evidence'
+    evidence.mkdir()
+    for filename in ('crop.png', 'crop_view.png', 'context.png', 'foreign.png'):
+        (evidence / filename).write_bytes(filename.encode())
+    outside = tmp_path / 'unrelated.png'
+    outside.write_bytes(b'outside Evidence')
+    rows[0]['checks'] = [{'reading_evidence': {
+        'rows': [{'source_image': str(evidence / 'crop.png'),
+                  'image': 'Evidence/crop_view.png'}],
+        'context': [{'image': 'Evidence/context.png'}, {'image': str(outside)}],
+    }}]
     meta = {'run_id': run_id, 'execution_mode': 'live', 'chain_completed': True,
             'command': 'exe run-winupdate --prepared', 'preflight': {'summary': 'synthetic'},
             'restoration': {'status': 'verified', 'run_id': run_id},
@@ -102,6 +113,10 @@ def test_gui_collects_only_report_log_and_checkpoint_evidence_from_its_run(tmp_p
     assert 'Reports/Result_WindowsUpdate_own.json' in paths
     assert 'Reports/Result_WindowsUpdate_foreign.json' not in paths
     assert 'Log/BellalunAuto-newest.log' not in paths
+    assert {item for item in paths if item.startswith('Evidence/')} == {
+        'Evidence/crop.png', 'Evidence/crop_view.png', 'Evidence/context.png',
+    }
+    assert 'unrelated.png' not in paths
     own.unlink()
     missing = gui.collect_gui_result({}, tmp_path, 'run-winupdate', tmp_path / 'missing', run.path)
     assert missing['completed'] is False

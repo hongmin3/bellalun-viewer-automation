@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="botyard render-spec-html v8">
 <meta name="spec-html-renderer" content="v8">
-<meta name="spec-source-sha256" content="384d56c9a654d1c6c3cd5a7022d58f6280c646ee165f757d49d377e04101b7ca">
+<meta name="spec-source-sha256" content="0a22ff679cc27bfa2ae6944322d553164815a9dfcddabdac27723c6e6c138c5e">
 <title>Bellalun Viewer 자동화 사양서</title>
 <style>:root{--bg:#f7f8fa;--panel:#fff;--text:#1d2330;--muted:#5d6678;--line:#e2e6ee;--accent:#2f6fde;--code:#f1f3f7;
 --req:#2f6fde;--nfr:#8a4fd8;--test:#15907a;--draft:#8a93a6;--implemented:#c98a12;--verified:#1f9d55;--deprecated:#c2413a;--active:#2f6fde;
@@ -1412,8 +1412,9 @@ USB를 쓰는 묶음(<code>run-winupdate</code>·<code>run-combined</code>)은 �
 <section class="card kind-req" id="REQ-DIST-009">
 <h3><span class="idtag">REQ-DIST-009</span> 전체 회귀는 설치판 GUI로 실행</h3>
 <div class="card-meta"><span class="badge st-verified">verified</span><span class="meta"><b>구현</b> <code>tools/run_installed_gui.py</code>, <code>core/frame_drive.py</code>, <code>tools/installed_release_gate.py</code>, <code>tools/run_installed_suites.py</code>, <code>bellalunauto/runs.py</code>, <code>bellalunauto/gui.py</code>, <code>core/frame_evidence.py</code></span><span class="meta"><b>테스트</b> <a class="idref" href="#TEST-DIST-009">TEST-DIST-009</a>; <code>tests/test_installed_release_gate.py</code>, <code>tests/test_frame_drive.py</code>, <code>tests/test_installed_gui.py</code>, <code>tests/test_qa_runs.py</code></span><span class="meta"><b>참조됨</b> <a class="idref" href="#REQ-DIST-005">REQ-DIST-005</a>, <a class="idref" href="#REQ-QA-001">REQ-QA-001</a>, <a class="idref" href="#TEST-DIST-009">TEST-DIST-009</a></span></div>
-<details class="history"><summary>변경 이력 4</summary>
+<details class="history"><summary>변경 이력 5</summary>
 <ul>
+<li><span class="hist">설치판 GUI 증거 수집 (2026-11-29)</span> <a class="idref" href="#REQ-DIST-009">REQ-DIST-009</a>: 설치판 GUI 회차의 판독 대조표에 연결된 칸 원본·확대·문맥 캡처를 회차별 증거 사본에 함께 저장하고 해시를 대조한다.</li>
 <li><span class="hist">내부 검증판 1.0.0.015 (2026-11-27)</span> <a class="idref" href="#REQ-DIST-005">REQ-DIST-005</a>: OCR 글자 차이·사람 확인 반영 리포트·#246 WF_03 Overlay 콤보 수정(<code>b7a2a63</code>)과 안전 중단 즉시 반영(<code>40ac546</code>)을 담은 내부 검증판이다. 표시 버전 1.0.0.015, Windows 파일 버전 1.0.0.15로 새로 컴파일한다. 설치판 기본기능·WU 수용은 <a class="idref" href="#REQ-DIST-009">REQ-DIST-009</a>에 따라 따로 실행한다(사용자 승인 2026-11-27). 정식 지정은 하지 않는다.</li>
 <li><span class="hist">배포 보관과 설치판 회귀 증거 (2026-11-25)</span> <a class="idref" href="#REQ-DIST-009">REQ-DIST-009</a>에 따라 설치판 GUI 회차·원본 보고서·로그·복원 완료를 같은 실행 번호로 확인한다.</li>
 <li><span class="hist">정식 1.0.0 (2026-11-24)</span> <a class="idref" href="#REQ-DIST-005">REQ-DIST-005</a>, <a class="idref" href="#REQ-DIST-009">REQ-DIST-009</a>: 내부 검증판 1.0.0.009와 동일한 바이너리를 정식 1.0.0으로 지정했다. 설치판 GUI의 WU 전체(<code>20261124-151416-48b4bb5c</code>)와 기본기능 전체(<code>20261124-161528-b8f18f15</code>) 리포트로 게이트 36개를 통과했고, 두 회차 모두 DB·대상 파일 원상복원을 확인했다.</li>
@@ -1429,6 +1430,7 @@ USB를 쓰는 묶음(<code>run-winupdate</code>·<code>run-combined</code>)은 �
 <li>바탕화면 바로가기처럼 인수 없이 설치된 EXE를 연다.</li>
 <li>시작 → 준비 점검 → 체크리스트 선택 → 확인 항목과 &quot;위 변경에 동의합니다&quot; 체크 → &quot;동의하고 시작&quot; 순서로 시작한다.</li>
 <li>실행 기록이 끝나면 결과 화면을 닫고, 리포트·증거·실행 기록을 게이트 입력(<code>verification.json</code>)으로 묶는다(<code>tools/run_installed_gui.py</code>).
+회차의 JSON 리포트에 나온 일반 증거와 판독 대조표의 원본·확대·문맥 캡처를 증거 사본에 넣고 해시를 대조한다. 이 작업 폴더의 <code>Evidence</code> 안에서 확인한 파일만 복사한다.
 수집기가 실행 전에 고른 회차 번호를 환경으로 넘긴다. 같은 회차 번호와 GUI 프로세스의 실행 기록을 기다리고,
 엔진이 완료한 회차의 보고서·로그와 연결한다. 동시 생성된 다른 회차의 파일이나 공유 저장점은 시각만으로 고르지 않는다.
 기록을 잠시 읽을 수 없는 경우 주어진 대기 시간 안에서 다시 읽는다. 다른 회차·프로세스의 기록은 즉시 거부한다.
@@ -3065,7 +3067,7 @@ USB 부재·예외·실패와 TC10의 빈/부분 결과를 확인하고 실시�
 <li><code>tests/test_installed_release_gate.py</code>가 GUI 회차 기록을 통과시키는지 확인한다. 이어서 CLI 기록, CLI 동의, 미완료, 승인 문구 없음, 바뀐 실행 기록을 각각 거부하는지 확인한다. 옵션으로 끝나는 리포트 명령도 실행 이름으로 대조한다.</li>
 <li><code>tests/test_frame_drive.py</code>가 창 제목에서 단계를 읽는 규칙을 확인한다.</li>
 <li><code>tests/test_installed_gui.py</code>가 실행 범위 제한과 실행 기록 찾기를 확인한다.
-합성 실행에 다른 프로세스·회차의 보고서·로그를 섞어도 이번 회차만 모으는지와 일시 읽기 오류에서 다시 읽는지를 확인한다.
+합성 실행에 다른 프로세스·회차의 보고서·로그를 섞어도 이번 회차만 모으는지와 일시 읽기 오류에서 다시 읽는지를 확인한다. 판독 대조표에만 연결된 캡처도 모으고 <code>Evidence</code> 밖의 파일은 제외하는지 확인한다.
 <code>tests/test_qa_runs.py</code>는 지정 회차의 실행 기록과 원본 보고서 연결을 확인한다.</li>
 </ol>
 </li>
