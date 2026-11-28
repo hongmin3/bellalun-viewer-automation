@@ -328,6 +328,12 @@ def test_real_gui_completion_countdown_is_cancelled_before_button_action(
     from bellalunauto import gui, qa_dialogs, runplan
     from tkinter import messagebox
     from bellalunauto.runs import RunRecord
+    from core import frame_ui
+
+    def frame_unavailable(data):
+        raise RuntimeError('공용 결과 화면 실행 실패')
+
+    monkeypatch.setattr(frame_ui, 'show', frame_unavailable)
     layout = SimpleNamespace(workspace=tmp_path, config_path=tmp_path / 'config.json', resource_dir=tmp_path)
     layout.config_path.write_text('{}', encoding='utf-8')
     monkeypatch.setattr(gui, 'load_gui_config', lambda layout: {})
@@ -392,10 +398,12 @@ def test_real_gui_completion_countdown_is_cancelled_before_button_action(
     assert observed == [True, True, True]
 
 
-def test_real_gui_automatically_destroys_only_after_sixty_seconds(monkeypatch, tk_root, tmp_path):
+@pytest.mark.parametrize('shared', [False, True])
+def test_real_gui_automatically_destroys_only_after_sixty_seconds(shared, monkeypatch, tk_root, tmp_path):
     from types import SimpleNamespace
     from bellalunauto import gui, qa_dialogs, runplan, auto_close
     from bellalunauto.runs import RunRecord
+    from core import frame_ui
     layout = SimpleNamespace(workspace=tmp_path, config_path=tmp_path / 'config.json', resource_dir=tmp_path)
     layout.config_path.write_text('{}', encoding='utf-8')
     monkeypatch.setattr(gui, 'load_gui_config', lambda layout: {})
@@ -418,6 +426,18 @@ def test_real_gui_automatically_destroys_only_after_sixty_seconds(monkeypatch, t
     root = tk.Toplevel(tk_root)
     root.withdraw()
     monkeypatch.setattr(tk, 'Tk', lambda: root)
+
+    def frame_result(data):
+        if not shared:
+            raise RuntimeError('공용 결과 화면 실행 실패')
+        assert data['screen'] == 'result'
+        assert data['auto_close']['seconds'] == 60
+        assert root.state() == 'withdrawn'
+        boundary.append(root.winfo_exists())
+        now[0] = 60.0
+        return {'action': 'auto_closed', 'auto_close_reason': 'expired'}
+
+    monkeypatch.setattr(frame_ui, 'show', frame_result)
     original_destroy = root.destroy
     def destroy():
         destroyed.append(now[0])
@@ -429,17 +449,25 @@ def test_real_gui_automatically_destroys_only_after_sixty_seconds(monkeypatch, t
                       and w.cget('text') == '기본기능 체크리스트 자동화 수행')
         button.invoke()
     root.after(20, begin)
-    root.after(350, lambda: now.__setitem__(0, 59.999))
-    def at_boundary():
-        boundary.append(root.winfo_exists())
-        now[0] = 60.0
-    root.after(1300, at_boundary)
+    if not shared:
+        root.after(350, lambda: now.__setitem__(0, 59.999))
+
+        def at_boundary():
+            boundary.append(root.winfo_exists())
+            now[0] = 60.0
+
+        root.after(1300, at_boundary)
     root.after(2500, root.destroy)
     from bellalunauto import completion_notice
     monkeypatch.setattr(completion_notice, 'show', lambda record: {'status': 'shown', 'at': 'now'})
     assert gui.launch(layout, unattended='environment') == 0
     assert boundary == [1]
     assert destroyed == [60.0]
+    import json
+    record_path, = tmp_path.glob('Runs/*/run.json')
+    record = json.loads(record_path.read_text(encoding='utf-8'))
+    assert record['result_seen'] is False
+    assert record['auto_close']['notification']['status'] == 'shown'
 
 
 @pytest.mark.parametrize('save_failure', [False, True])
@@ -499,6 +527,12 @@ def _completed_run_gui(monkeypatch, tk_root, tmp_path, now):
     from types import SimpleNamespace
     from bellalunauto import gui, qa_dialogs, runplan, auto_close
     from bellalunauto.runs import RunRecord
+    from core import frame_ui
+
+    def frame_unavailable(data):
+        raise RuntimeError('공용 결과 화면 실행 실패')
+
+    monkeypatch.setattr(frame_ui, 'show', frame_unavailable)
     layout = SimpleNamespace(workspace=tmp_path, config_path=tmp_path / 'config.json', resource_dir=tmp_path)
     layout.config_path.write_text('{}', encoding='utf-8')
     monkeypatch.setattr(gui, 'load_gui_config', lambda layout: {})
@@ -579,6 +613,9 @@ def test_real_gui_unattended_close_leaves_notice_and_next_launch_shows_unseen(mo
     monkeypatch.setattr(completion_notice, 'show', notify)
 
     def later():
+        if '초 뒤 자동 닫힘(무인 실행)' not in root.title():
+            root.after(20, later)
+            return
         titles.append(root.title())
         now[0] = 60.0
     root.after(400, later)
@@ -622,7 +659,16 @@ def test_real_gui_unattended_launch_keeps_unseen_mark_without_human_input(monkey
     now = [0.0]
     gui, layout, root, records, destroyed = _completed_run_gui(monkeypatch, tk_root, tmp_path, now)
     monkeypatch.setattr(completion_notice, 'show', lambda record: {'status': 'shown', 'at': 'now'})
-    root.after(400, lambda: now.__setitem__(0, 60.0))
+
+    def expire_active_countdown():
+        stop_close = next(w for w in widgets(root) if isinstance(w, ttk.Button)
+                          and w.cget('text') == '자동 닫기 멈춤')
+        if 'disabled' in stop_close.state():
+            root.after(20, expire_active_countdown)
+        else:
+            now[0] = 60.0
+
+    root.after(400, expire_active_countdown)
     root.after(3000, root.destroy)
     assert gui.launch(layout, unattended='option') == 0
     root2 = tk.Toplevel(tk_root)

@@ -21,7 +21,7 @@ import tempfile
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'frame_ui.ps1')
 
 STEPS = ('시작', '준비 점검', '실행 동의', '진행', '결과')
-SCREENS = {'home': 0, 'inspect': 1, 'confirm': 2, 'progress': 3, 'result': 4}
+SCREENS = {'home': 0, 'inspect': 1, 'confirm': 2, 'progress': 3, 'result': 4, 'form': 4}
 
 # 화면 색. 판정 색은 레포트 배지(core/report_layout.py)와 같다.
 PALETTE = {
@@ -113,11 +113,31 @@ def progress(product, heading, lines, events_path, process_id, stop_path=None,
     return data
 
 
-def result(product, heading, headline, lines, rows, buttons):
+def result(product, heading, headline, lines, rows, buttons, *, auto_close_seconds=None):
     """5. 결과 화면. rows: [{'status','level','item','reason'}] — 사람이 확인할 TC."""
     data = _base('result', product, heading)
     data.update(headline=headline, lines=list(lines), rows=list(rows), columns=list(RESULT_COLUMNS),
                 rows_label='사람이 확인할 항목', buttons=list(buttons))
+    if auto_close_seconds is not None:
+        if type(auto_close_seconds) is not int or auto_close_seconds < 1:
+            raise ValueError('결과 자동 닫기 시간은 양의 정수 초여야 합니다.')
+        data['auto_close'] = {
+            'seconds': auto_close_seconds,
+            'title_format': '{0} · {1}초 뒤 자동 닫힘(무인 실행)',
+            'stopped_title_format': '{0} · 자동 닫기 꺼짐(사람이 조작함)',
+            'stop_label': '자동 닫기 멈춤',
+        }
+    return data
+
+
+def form(product, heading, headline, fields, buttons):
+    """결과 단계의 보조 입력 창. 응답의 `fields`에 필드별로 입력한 값을 돌려준다.
+
+    필드: key, label, value, kind(text, multiline, choice), 선택적으로 choices와 change_action.
+    선택지를 바꿀 때 즉시 값을 돌려주려면 해당 필드에 change_action을 지정한다.
+    """
+    data = _base('form', product, heading)
+    data.update(headline=headline, fields=list(fields), buttons=list(buttons))
     return data
 
 
@@ -150,15 +170,27 @@ def append_event(path, tc_id, message, index=None, total=None):
 
 def show(data, snapshot=None, runner=subprocess.run):
     """창을 띄우고 사람이 고른 결과 dict를 준다. `snapshot`이 있으면 그린 화면을 PNG로 저장하고 바로 닫는다."""
+    command = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', SCRIPT]
+    if snapshot:
+        command += ['-Snapshot', os.path.abspath(snapshot)]
+    if data.get('screen') == 'form' and any(field.get('kind') == 'password' for field in data['fields']):
+        proc = runner(command + ['-Stdio'], input=json.dumps(data, ensure_ascii=False).encode('utf-8'),
+                      capture_output=True, creationflags=0x08000000)
+        if proc.returncode:
+            raise RuntimeError('비밀번호 입력 화면을 띄우지 못했습니다(종료 %s).' % proc.returncode)
+        try:
+            answer = json.loads(proc.stdout)
+        except (TypeError, ValueError):
+            raise RuntimeError('비밀번호 입력 화면의 응답을 읽지 못했습니다.') from None
+        if not isinstance(answer, dict):
+            raise RuntimeError('비밀번호 입력 화면의 응답을 읽지 못했습니다.')
+        return answer
     folder = tempfile.mkdtemp(prefix='frame_ui_')
     src, out = os.path.join(folder, 'in.json'), os.path.join(folder, 'out.json')
     try:
         with open(src, 'w', encoding='utf-8') as stream:
             json.dump(data, stream, ensure_ascii=False)
-        command = ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', SCRIPT,
-                   '-In', src, '-Out', out]
-        if snapshot:
-            command += ['-Snapshot', os.path.abspath(snapshot)]
+        command += ['-In', src, '-Out', out]
         # 세 표준 핸들을 모두 정한다. 콘솔 없는 설치판의 잘못된 입력 핸들을 물려받지 않는다.
         proc = runner(command, stdin=subprocess.DEVNULL, capture_output=True, creationflags=0x08000000)
         if proc.returncode != 0 or not os.path.isfile(out):

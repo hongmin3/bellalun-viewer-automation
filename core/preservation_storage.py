@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import shutil
 import stat
+import time
 import uuid
 
 from core.run_preservation import (PreservationError, _absolute, _check_path, _hash,
@@ -336,6 +337,26 @@ def _safe_current(run, operation, target):
         raise PreservationError("복원 중 예상하지 못한 파일이 생겼습니다")
 
 
+def _quarantine(target, destination, expected):
+    deadline = time.monotonic() + 2.0
+    while True:
+        try:
+            os.replace(target, destination)
+            return
+        except OSError as error:
+            if (os.name != 'nt' or expected.get('kind') != 'directory'
+                    or getattr(error, 'winerror', None) not in {5, 32, 33}):
+                raise
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise
+            time.sleep(min(.05, remaining))
+            if _check_path(destination).exists() or _entry(target) != expected:
+                raise PreservationError("보관 후 격리 위치 또는 대상이 변경되었습니다")
+            if time.monotonic() >= deadline:
+                raise
+
+
 def _restore_operations(run):
     # 보관본 전체 검증은 이번 복원 실행의 첫 격리 직전에 한 번만 한다(REQ-SPEEDUP-006).
     # 격리마다 반복하면 생성 이미지 수 × 보관본 전체 해시가 된다(1.0.23 실측 413.8초).
@@ -365,7 +386,7 @@ def _restore_operations(run):
                     _ensure_archive(run)
                     archive_checked = True
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                os.replace(target, destination)
+                _quarantine(target, destination, operation['expected'])
         elif kind == "mkdir":
             operation["phase"] = "mkdir"
             run._save("restoring")

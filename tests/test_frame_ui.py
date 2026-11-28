@@ -3,6 +3,7 @@
 
 Validates: REQ-FRAME-002
 """
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -10,8 +11,9 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from core import frame_ui as ui
+from core import frame_drive, frame_ui as ui
 
 
 class ScreenDataTests(unittest.TestCase):
@@ -28,6 +30,14 @@ class ScreenDataTests(unittest.TestCase):
             self.assertEqual(list(ui.STEPS), data['steps'])
             self.assertEqual(ui.PALETTE, data['palette'])
             json.dumps(data, ensure_ascii=False)
+
+    def test_result_countdown_is_opt_in_and_localized(self):
+        args = ('Bellalun', '결과', {'text': '완료', 'level': 'ok'}, [], [], [])
+        self.assertNotIn('auto_close', ui.result(*args))
+        data = ui.result(*args, auto_close_seconds=60)
+        self.assertEqual(data['auto_close']['seconds'], 60)
+        self.assertIn('{0}', data['auto_close']['title_format'])
+        self.assertIn('자동 닫기 멈춤', data['auto_close']['stop_label'])
 
     def test_unknown_screen_is_rejected(self):
         with self.assertRaises(ValueError):
@@ -73,6 +83,36 @@ class EventTests(unittest.TestCase):
 
 
 class ShowTests(unittest.TestCase):
+    def test_password_form_uses_pipes_without_creating_temporary_json(self):
+        secret = '합성 비밀번호'
+        data = ui.form('P', '설정', {'text': '', 'level': 'info'}, [
+            {'key': 'password', 'label': '비밀번호', 'value': secret, 'kind': 'password'},
+        ], [])
+
+        def runner(command, **options):
+            self.assertIn('-Stdio', command)
+            self.assertNotIn(secret, command)
+            self.assertNotIn('-In', command)
+            self.assertNotIn('-Out', command)
+            self.assertEqual(data, json.loads(options['input']))
+            return subprocess.CompletedProcess(command, 0, b'{"action":"close"}', b'')
+
+        with patch.object(ui.tempfile, 'mkdtemp', side_effect=AssertionError('임시 JSON 생성')):
+            self.assertEqual({'action': 'close'}, ui.show(data, runner=runner))
+
+    def test_password_form_failure_does_not_include_subprocess_output(self):
+        secret = '합성 설정 비밀번호'
+        data = ui.form('P', '설정', {'text': '', 'level': 'info'}, [
+            {'key': 'password', 'label': '비밀번호', 'value': secret, 'kind': 'password'},
+        ], [])
+
+        def runner(command, **options):
+            return subprocess.CompletedProcess(command, 1, b'', secret.encode())
+
+        with self.assertRaises(RuntimeError) as error:
+            ui.show(data, runner=runner)
+        self.assertNotIn(secret, str(error.exception))
+
     def test_show_reads_answer_and_cleans_temp_files(self):
         seen = {}
 
@@ -102,7 +142,40 @@ class ShowTests(unittest.TestCase):
 
 @unittest.skipUnless(os.name == 'nt' and shutil.which('powershell'), 'Windows PowerShell 필요')
 class RenderTests(unittest.TestCase):
-    """실제 WinForms로 그려 PNG를 저장한다. 창은 그린 즉시 닫힌다."""
+    """실제 WinForms의 렌더링과 결과 창 자동 닫기를 확인한다."""
+
+    def test_result_closes_when_countdown_expires(self):
+        data = ui.result('P', '무인 실행 결과', {'text': '완료', 'level': 'ok'}, [], [], [],
+                         auto_close_seconds=1)
+
+        def bounded_run(command, **kwargs):
+            return subprocess.run(command, timeout=20, **kwargs)
+
+        answer = ui.show(data, runner=bounded_run)
+        self.assertEqual('auto_closed', answer['action'])
+        self.assertEqual('expired', answer['auto_close_reason'])
+
+    def test_form_returns_text_multiline_and_choice(self):
+        product = '공용 검토 입력 검증'
+        data = ui.form(product, '수동 검토', {'text': '검토 중', 'level': 'info'}, [
+            {'key': 'name', 'label': '검토자', 'value': '시험', 'kind': 'text'},
+            {'key': 'note', 'label': '의견', 'value': '첫 줄\n둘째 줄', 'kind': 'multiline'},
+            {'key': 'result', 'label': '검토 결과', 'value': '완료', 'kind': 'choice', 'choices': ['', '완료']},
+            {'key': 'password', 'label': '비밀번호', 'value': '합성 비밀번호', 'kind': 'password'},
+        ], [ui.button('save', '저장')])
+
+        def bounded_run(command, **kwargs):
+            return subprocess.run(command, timeout=20, **kwargs)
+
+        with ThreadPoolExecutor() as pool:
+            answer = pool.submit(ui.show, data, runner=bounded_run)
+            found = frame_drive.wait_screen(product, ['결과'], 8)
+            self.assertIsNotNone(found)
+            frame_drive.click(found[0], '저장', timeout=4)
+            response = answer.result(timeout=8)
+        self.assertEqual('save', response['action'])
+        self.assertEqual({'name': '시험', 'note': '첫 줄\n둘째 줄', 'result': '완료',
+                          'password': '합성 비밀번호'}, response['fields'])
 
     def test_each_screen_renders_to_png(self):
         screens = {

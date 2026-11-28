@@ -118,6 +118,31 @@ def test_cleanup_partial_failure_then_loaded_retry_is_accurate(tmp_path):
     assert RunPreservation.pending(run.workspace) == []
 
 
+def test_quarantine_retries_a_transient_windows_directory_lock(tmp_path, monkeypatch):
+    import os
+
+    if os.name != 'nt':
+        pytest.skip('Windows 폴더 이동 잠금 시험')
+    replace = os.replace
+    attempts = []
+
+    def replace_blocked_first(source, destination):
+        if Path(source).name == 'generated' and Path(source).is_dir():
+            attempts.append((source, destination))
+            if len(attempts) == 1:
+                error = PermissionError('일시적 읽기 핸들 충돌')
+                error.winerror = 5
+                raise error
+        return replace(source, destination)
+
+    monkeypatch.setattr(os, 'replace', replace_blocked_first)
+    image, _, run = finished_run(tmp_path)
+    assert len(attempts) == 2 and attempts[0] == attempts[1]
+    assert not (image / 'generated').exists()
+    assert quarantine_file(run, 'one.dcm').read_bytes() == b'new1'
+    assert quarantine_file(run, 'two.dcm').read_bytes() == b'newtwo'
+
+
 def test_cleanup_crash_after_unlink_is_resumed_from_durable_intent(tmp_path):
     image, share, run = finished_run(tmp_path)
     one, two = quarantine_file(run, "one.dcm"), quarantine_file(run, "two.dcm")

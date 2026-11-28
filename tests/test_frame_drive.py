@@ -4,12 +4,22 @@ Validates: REQ-DIST-009
 창을 띄우거나 제품을 조작하지 않는다.
 """
 from core import frame_drive as drive
+from core import frame_ui
 from core.frame_ui import STEPS
 
 
 def test_screen_is_read_from_product_title():
     for step in STEPS:
         assert drive.screen_of(f'BellalunAuto 1.0.0.009 · {step}', 'BellalunAuto 1.0.0.009') == step
+
+
+def test_result_title_is_recognized_during_and_after_countdown():
+    product = 'BellalunAuto 1.0.0.009'
+    data = frame_ui.result(product, '완료', {}, [], [], [], auto_close_seconds=60)
+    base = data['window_title']
+    assert drive.screen_of(data['auto_close']['title_format'].format(base, 3), product) == '결과'
+    assert drive.screen_of(data['auto_close']['stopped_title_format'].format(base), product) == '결과'
+    assert drive.screen_of(f'{product} · 진행 · 임의 제목', product) is None
 
 
 def test_other_product_version_or_unknown_step_is_ignored():

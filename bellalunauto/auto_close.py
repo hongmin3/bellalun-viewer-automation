@@ -30,6 +30,11 @@ def mode_label(unattended, seconds=None):
     return f'{AUTO_CLOSE_SECONDS if seconds is None else seconds}초 뒤 자동 닫힘(무인 실행)'
 
 
+def completed_checklist(record):
+    return (record.get('action') in {'run-regression', 'run-winupdate'}
+            and record.get('status') == 'completed')
+
+
 class CompletionAutoClose:
     def __init__(self, scheduler, close, update, *, clock=time.monotonic, unattended=False):
         self.scheduler, self.close, self.update, self.clock = scheduler, close, update, clock
@@ -67,8 +72,7 @@ class CompletionAutoClose:
 
     def start(self, record):
         self.cancel()
-        if (not self.unattended or record.get('action') not in {'run-regression', 'run-winupdate'}
-                or record.get('status') != 'completed'):
+        if not self.unattended or not completed_checklist(record):
             return False
         self.deadline = self.clock() + AUTO_CLOSE_SECONDS
         generation = self.generation

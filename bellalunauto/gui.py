@@ -880,10 +880,17 @@ def launch(layout, workspace_chosen=False, unattended=None) -> int:
         return controller.record or latest_run(layout.workspace)
 
     def review():
+        from core import frame_ui
+        from .frame_launch import review_flow
         from .qa_dialogs import review_run
         record = selected_record()
         if record:
-            review_run(root, record)
+            try:
+                review_flow(record, frame_ui.show)
+            except RuntimeError:
+                review_run(root, record)
+            except (OSError, ValueError) as error:
+                messagebox.showerror('검토 읽기 실패', str(error), parent=root)
         else:
             messagebox.showinfo('수동 검토', '저장된 실행 기록이 없습니다.', parent=root)
 
@@ -924,6 +931,25 @@ def launch(layout, workspace_chosen=False, unattended=None) -> int:
     stop_button = ttk.Button(footer, text="실행 중단", command=auto_close.command(stop), state="disabled")
     stop_button.pack(side="right")
 
+    def shared_completion(record):
+        from .frame_launch import unattended_result_data
+        from core import frame_ui
+
+        data = unattended_result_data(record, layout.workspace)
+        if data is None:
+            return None
+        root.withdraw()
+        try:
+            answer = frame_ui.show(data)
+        except (OSError, RuntimeError, ValueError):
+            root.deiconify()
+            root.update_idletasks()
+            status.set('공용 결과 화면을 열지 못해 기존 완료 화면을 표시합니다.')
+            return None
+        if answer.get('action', 'close') not in {'auto_closed', 'close'}:
+            root.deiconify()
+        return answer
+
     def poll():
         for line in controller.drain():
             append(line)
@@ -959,15 +985,29 @@ def launch(layout, workspace_chosen=False, unattended=None) -> int:
                 return
             if finished_record is not None:
                 finished_run[0] = controller.record
-                armed = auto_close.start(finished_record)
                 try:
                     controller.record.annotate(launch_mode={'mode': 'unattended' if unattended else 'human',
                                                             'signal': unattended})
-                    if not armed and not unattended:
-                        # 사람 실행은 결과 창이 사람이 닫을 때까지 남는다.
-                        controller.record.mark_result_seen()
                 except (OSError, ValueError):
                     status.set('실행 방식 기록을 저장하지 못했습니다. 작업 폴더 권한을 확인하세요.')
+                else:
+                    answer = shared_completion(controller.record) if unattended else None
+                    if answer is None:
+                        auto_close.start(finished_record)
+                        if not unattended:
+                            mark_seen(controller.record)
+                    else:
+                        action = answer.get('action', 'close')
+                        if action == 'auto_closed':
+                            close_after_countdown()
+                            return
+                        mark_seen(controller.record)
+                        if action == 'close':
+                            root.destroy()
+                            return
+                        callback = {'review': review, 'share': share}.get(action)
+                        if callback:
+                            callback()
         if not stopping.is_set() and controller.running:
             stop_button.configure(state="normal")
             if controller.record:

@@ -2,7 +2,7 @@
 """설치판 GUI 최종 검증에서 에이전트가 공용 실행 화면을 조작한다 (frame/FRAME.md 2.7).
 
 `core/frame_ui.ps1`이 그린 WinForms 창을 찾아 사람이 누르는 것과 같은 버튼·확인 항목을 누른다.
-창 제목은 `<제품 이름> · <단계>`이므로 제목의 단계로 지금 화면을 판단한다.
+창 제목의 `<제품 이름> · <단계>`로 화면을 판단한다. 결과 단계 뒤에는 자동 닫기 상태가 붙을 수 있다.
 물리 마우스·키보드를 쓰지 않고 해당 컨트롤 HWND에 메시지를 보낸다.
 
 제품 이름·버튼 문구·확인 항목은 호출하는 쪽이 넘긴다. 이 모듈은 사용자 승인 여부를 판단하지 않는다.
@@ -74,6 +74,8 @@ def screen_of(title, product):
     if not title.startswith(prefix):
         return None
     step = title[len(prefix):]
+    if step.startswith(STEPS[-1] + SEPARATOR):
+        return STEPS[-1]
     return step if step in STEPS else None
 
 

@@ -1,12 +1,19 @@
 # Shared Bellalun/VXvue launcher screens (frame/FRAME.md 2.2, REQ-FRAME-001).
 # ASCII only: every visible string comes from the Python JSON payload (core/frame_ui.py).
-# Screens: home, inspect, confirm, progress, result. Answer JSON is written to -Out.
-param([string]$In, [string]$Out, [string]$Snapshot = '')
+# Answer JSON is written to -Out or returned through stdout with -Stdio.
+param([string]$In, [string]$Out, [string]$Snapshot = '', [switch]$Stdio)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
-$d = [IO.File]::ReadAllText($In, [Text.Encoding]::UTF8) | ConvertFrom-Json
+$wireEncoding = New-Object Text.UTF8Encoding($false)
+if ($Stdio) {
+    [Console]::InputEncoding = $wireEncoding
+    [Console]::OutputEncoding = $wireEncoding
+    $d = [Console]::In.ReadToEnd() | ConvertFrom-Json
+} else {
+    $d = [IO.File]::ReadAllText($In, [Text.Encoding]::UTF8) | ConvertFrom-Json
+}
 $script:answer = @{action = 'close'}
 
 function Rgb($hex) { [Drawing.ColorTranslator]::FromHtml($hex) }
@@ -116,6 +123,7 @@ function Add-Button($parent, $choice) {
     if ($choice.primary) { Paint-Primary $b }
     $b.Add_Click({
         $c = $this.Tag
+        Stop-ResultAutoClose 'input'
         if ($c.open) { try { Start-Process -FilePath $c.open } catch {} ; return }
         Finish-With $c.key
     })
@@ -126,12 +134,42 @@ function Selected-Options {
 }
 function Finish-With($action) {
     $script:answer = @{action = $action; options = (Selected-Options)}
+    if ($d.screen -eq 'form') {
+        $values = @{}
+        foreach ($key in $script:fields.Keys) {
+            $editor = $script:fields[$key]
+            if ($editor -is [Windows.Forms.ComboBox]) {
+                $values[$key] = if ($editor.SelectedIndex -ge 0) { [string]$editor.SelectedItem } else { '' }
+            } else {
+                $values[$key] = $editor.Text.Replace("`r`n", "`n")
+            }
+        }
+        $script:answer.fields = $values
+    }
     if ($d.screen -eq 'confirm') {
         $keys = @(); for ($i = 0; $i -lt $checks.Items.Count; $i++) { if ($checks.GetItemChecked($i)) { $keys += $d.checks[$i].key } }
         $values = @{}; foreach ($k in $script:toggles.Keys) { $values[$k] = $script:toggles[$k].Checked }
         $script:answer.checked = $keys; $script:answer.toggles = $values
     }
     $f.Close()
+}
+function Stop-ResultAutoClose([string]$reason) {
+    if (-not $script:resultClock -or -not $script:resultClock.IsRunning) { return }
+    $script:resultClock.Stop()
+    $script:resultTimer.Stop()
+    $script:resultCloseReason = $reason
+    $resultStop.Enabled = $false
+    $f.Text = $d.auto_close.stopped_title_format -f $d.window_title
+}
+function Watch-ResultMouse($control) {
+    if ($control -ne $resultStop) {
+        $control.Add_MouseDown({ Stop-ResultAutoClose 'input' })
+        $control.Add_MouseWheel({ Stop-ResultAutoClose 'input' })
+    }
+    if ($control -is [Windows.Forms.DataGridView] -or $control -is [Windows.Forms.ScrollableControl]) {
+        $control.Add_Scroll({ Stop-ResultAutoClose 'input' })
+    }
+    foreach ($child in $control.Controls) { Watch-ResultMouse $child }
 }
 $script:combos = @{}
 
@@ -247,6 +285,54 @@ switch ($d.screen) {
         }
         if ($d.minimized -and -not $Snapshot) { $f.WindowState = 'Minimized'; $f.ShowInTaskbar = $true }
     }
+    'form' {
+        Add-Banner $d.headline.text $d.headline.level | Out-Null
+        $script:fields = @{}
+        foreach ($field in @($d.fields)) {
+            Add-Text $field.label 10 $true | Out-Null
+            if ($field.kind -eq 'choice') {
+                $editor = New-Object Windows.Forms.ComboBox
+                $editor.DropDownStyle = 'DropDownList'
+                foreach ($choice in @($field.choices)) { [void]$editor.Items.Add([string]$choice) }
+                $editor.SelectedIndex = $editor.Items.IndexOf([string]$field.value)
+                if ($field.change_action) {
+                    $editor.Tag = $field.change_action
+                    $editor.Add_SelectionChangeCommitted({ Finish-With $this.Tag })
+                }
+            } else {
+                $editor = New-Object Windows.Forms.TextBox
+                $editor.UseSystemPasswordChar = $field.kind -eq 'password'
+                $editor.Multiline = $field.kind -eq 'multiline'
+                if ($editor.Multiline) {
+                    $editor.Height = 100
+                    $editor.ScrollBars = 'Vertical'
+                    $editor.AcceptsReturn = $true
+                }
+                $editor.Text = ([string]$field.value -replace "`r?`n", "`r`n")
+            }
+            $editor.Width = $width
+            $body.Controls.Add($editor)
+            $script:fields[$field.key] = $editor
+            if ($field.kind -in @('file', 'dir', 'storage_dir')) {
+                $browse = New-Object Windows.Forms.Button
+                $browse.Text = $field.browse_label
+                $browse.AutoSize = $true
+                $browse.Tag = @{ editor = $editor; pickFile = $field.kind -eq 'file' }
+                $browse.Add_Click({
+                    $options = $this.Tag
+                    $dialog = if ($options.pickFile) { New-Object Windows.Forms.OpenFileDialog } else {
+                        New-Object Windows.Forms.FolderBrowserDialog
+                    }
+                    try {
+                        if ($dialog.ShowDialog($f) -eq 'OK') {
+                            $options.editor.Text = if ($options.pickFile) { $dialog.FileName } else { $dialog.SelectedPath }
+                        }
+                    } finally { $dialog.Dispose() }
+                })
+                $body.Controls.Add($browse)
+            }
+        }
+    }
     'result' {
         Add-Banner $d.headline.text $d.headline.level | Out-Null
         foreach ($line in @($d.lines)) { Add-Text $line 10 | Out-Null }
@@ -270,6 +356,48 @@ if ($d.screen -eq 'confirm') {
     }
 }
 
+if ($d.screen -eq 'result' -and $d.auto_close -and -not $Snapshot) {
+    $seconds = [int]$d.auto_close.seconds
+    $script:resultClock = New-Object Diagnostics.Stopwatch
+    $script:resultTimer = New-Object Windows.Forms.Timer
+    $script:resultTimer.Interval = 150
+    $resultStop = New-Object Windows.Forms.Button
+    $resultStop.Text = $d.auto_close.stop_label
+    $resultStop.AutoSize = $true
+    $resultStop.Height = 38
+    $resultStop.Add_Click({ Stop-ResultAutoClose 'stop' })
+    $footer.Controls.Add($resultStop)
+    $f.KeyPreview = $true
+    $f.Add_KeyDown({
+        param($sender, $event)
+        if ($event.KeyValue -lt 124 -or $event.KeyValue -gt 135) {
+            Stop-ResultAutoClose 'input'
+        }
+    })
+    $script:resultTimer.Add_Tick({
+        if (-not $script:resultClock.IsRunning) { return }
+        $left = [int][Math]::Ceiling($seconds - $script:resultClock.Elapsed.TotalSeconds)
+        if ($left -le 0) {
+            $script:resultClock.Stop()
+            $script:resultTimer.Stop()
+            $script:resultCloseReason = 'expired'
+            Finish-With 'auto_closed'
+        } else {
+            $f.Text = $d.auto_close.title_format -f $d.window_title,$left
+        }
+    })
+    $f.Add_Shown({
+        $f.Text = $d.auto_close.title_format -f $d.window_title,$seconds
+        Watch-ResultMouse $f
+        $script:resultClock.Start()
+        $script:resultTimer.Start()
+    })
+    $f.Add_FormClosed({
+        $script:resultTimer.Stop()
+        $script:resultTimer.Dispose()
+    })
+}
+
 if ($Snapshot) {
     $f.Add_Shown({
         $f.Refresh(); [Windows.Forms.Application]::DoEvents()
@@ -282,6 +410,7 @@ if ($Snapshot) {
     })
 }
 [void]$f.ShowDialog()
+if ($script:resultCloseReason) { $script:answer.auto_close_reason = $script:resultCloseReason }
 $json = $script:answer | ConvertTo-Json -Compress -Depth 6
-[IO.File]::WriteAllText($Out, $json, (New-Object Text.UTF8Encoding($false)))
+if ($Stdio) { [Console]::Out.WriteLine($json) } else { [IO.File]::WriteAllText($Out, $json, $wireEncoding) }
 $f.Dispose()
