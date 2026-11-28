@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="botyard render-spec-html v8">
 <meta name="spec-html-renderer" content="v8">
-<meta name="spec-source-sha256" content="2dd66afcde201060ae04a929bacacf3a9d4846fde98b651174150fe0c77d00b6">
+<meta name="spec-source-sha256" content="9a5c01fe7a0d0de78f489c1cf3fd49573a8e00e3fff2b1133bec38eb3985f57c">
 <title>Bellalun Viewer 자동화 사양서</title>
 <style>:root{--bg:#f7f8fa;--panel:#fff;--text:#1d2330;--muted:#5d6678;--line:#e2e6ee;--accent:#2f6fde;--code:#f1f3f7;
 --req:#2f6fde;--nfr:#8a4fd8;--test:#15907a;--draft:#8a93a6;--implemented:#c98a12;--verified:#1f9d55;--deprecated:#c2413a;--active:#2f6fde;
@@ -2342,8 +2342,9 @@ WU_01은 사람이 직접 하는 TC라 SKIP으로 기록하고(<a class="idref" 
 <section class="card kind-req" id="REQ-FOLLOWUP-003">
 <h3><span class="idtag">REQ-FOLLOWUP-003</span> 회귀 완료 후 60초 자동 닫기 (무인 실행만)</h3>
 <div class="card-meta"><span class="badge st-verified">verified</span><span class="meta"><b>구현</b> <code>bellalunauto/auto_close.py</code>, <code>bellalunauto/completion_notice.py</code>, <code>bellalunauto/gui.py</code>, <code>bellalunauto/app.py</code>, <code>bellalunauto/runs.py</code>, <code>tools/launch_gui.py</code>, <code>tools/run_installed_suites.py</code>, <code>remote/winrm_executor.py</code></span><span class="meta"><b>테스트</b> <code>tests/test_auto_close.py</code>, <code>tests/test_completion_notice.py</code>, <code>tests/test_qa_runs.py</code>, <code>tests/test_installed_suites.py</code>, <code>tests/test_remote_execution.py</code></span><span class="meta"><b>참조됨</b> <a class="idref" href="#REQ-FRAME-002">REQ-FRAME-002</a></span></div>
-<details class="history"><summary>변경 이력 7</summary>
+<details class="history"><summary>변경 이력 8</summary>
 <ul>
+<li><span class="hist">다음 검증판</span> <a class="idref" href="#REQ-FOLLOWUP-003">REQ-FOLLOWUP-003</a>, <a class="idref" href="#REQ-FRAME-002">REQ-FRAME-002</a>: 무인 회귀 정상 완료 후 결과와 60초 자동 닫기를 공용 화면으로 표시한다.</li>
 <li><span class="hist">1.0.21 후보 — 결과 창 자동 닫기를 무인 실행에만 적용</span> <a class="idref" href="#REQ-FOLLOWUP-003">REQ-FOLLOWUP-003</a>: 회귀 완료 뒤 60초 자동 닫기를 무인 실행에만 적용한다. 무인 여부는 명령줄 <code>--unattended</code> 또는 환경 변수 <code>QA_AUTOMATION_UNATTENDED=1</code>로만 정하며, 신호가 없으면 사람 실행으로 보고 결과 창을 남긴다. 창 제목에 <code>자동 닫기 꺼짐(사람 실행)</code> 또는 <code>N초 뒤 자동 닫힘(무인 실행)</code>을 표시한다. 신호 이름과 문구는 VXvue 자동화와 같게 쓴다.</li>
 <li><span class="hist">1.0.21 후보 — 결과 창 자동 닫기를 무인 실행에만 적용</span> <a class="idref" href="#REQ-FOLLOWUP-003">REQ-FOLLOWUP-003</a>: 카운트다운 중 창 안의 클릭·휠 스크롤·키 입력도 그 회차의 자동 닫기를 취소한다. 기존에는 버튼 실행만 취소했다.</li>
 <li><span class="hist">1.0.21 후보 — 결과 창 자동 닫기를 무인 실행에만 적용</span> <a class="idref" href="#REQ-FOLLOWUP-003">REQ-FOLLOWUP-003</a>: 자동으로 닫힐 때 창을 숨긴 뒤 Windows 알림 센터에 실행 번호·판정 합계·리포트 경로를 남기고, 실행 기록에 알림 결과와 <code>result_seen: false</code>를 저장한다. 다음에 화면을 열면 확인하지 않은 마지막 실행 결과를 먼저 보여 준다. 알림 실패는 창 닫기와 결과 저장을 막지 않는다.</li>
@@ -2629,8 +2630,9 @@ No GPUS 문구만으로 결과 생성을 SKIP하거나 전체 PASS로 승격하�
 <section class="card kind-req" id="REQ-FRAME-002">
 <h3><span class="idtag">REQ-FRAME-002</span> 처음 쓰는 사람용 공용 실행 화면</h3>
 <div class="card-meta"><span class="badge st-verified">verified</span><span class="meta"><b>구현</b> <code>core/frame_ui.py</code>, <code>core/frame_ui.ps1</code>, <code>bellalunauto/frame_launch.py</code>, <code>bellalunauto/app.py</code>, <code>bellalunauto/runs.py</code>, <code>tools/build_distribution.py</code></span><span class="meta"><b>테스트</b> <a class="idref" href="#TEST-FRAME-002">TEST-FRAME-002</a>; <code>tests/test_frame_ui.py</code>, <code>tests/test_frame_launch.py</code>, <code>tests/test_distribution_build.py</code></span><span class="meta"><b>참조됨</b> <a class="idref" href="#TEST-FRAME-002">TEST-FRAME-002</a></span></div>
-<details class="history"><summary>변경 이력 2</summary>
+<details class="history"><summary>변경 이력 3</summary>
 <ul>
+<li><span class="hist">다음 검증판</span> <a class="idref" href="#REQ-FOLLOWUP-003">REQ-FOLLOWUP-003</a>, <a class="idref" href="#REQ-FRAME-002">REQ-FRAME-002</a>: 무인 회귀 정상 완료 후 결과와 60초 자동 닫기를 공용 화면으로 표시한다.</li>
 <li><span class="hist">설치 위치를 C:\BellalunAuto 하나로 (2026-11-23)</span> <a class="idref" href="#REQ-FRAME-002">REQ-FRAME-002</a>: 준비 점검 표에서 비어 있는 PC별 설정과 같은 내용의 점검 실패를 한 줄로 합친다. 점검 항목 이름의 &quot;작업 폴더&quot;를 &quot;BellalunAuto 폴더&quot;로 바꿨다.</li>
 <li><span class="hist">공통 자동화 프레임 3단계 — 처음 쓰는 사람용 공용 실행 화면 (2026-11-23)</span> <a class="idref" href="#REQ-FRAME-002">REQ-FRAME-002</a>(신규): 설치판이나 <code>BellalunAuto.py</code>를 인자 없이 열면 VXvue와 같은 다섯 단계 화면(시작 → 준비 점검 → 실행 동의 → 진행 → 결과)이 열린다. 화면 맨 위 단계 표시를 따라가면 되고, 준비 점검은 고칠 것을 표 위쪽에 둔다.</li>
 </ul>
@@ -2648,7 +2650,7 @@ No GPUS 문구만으로 결과 생성을 SKIP하거나 전체 PASS로 승격하�
 <ul>
 <li>시험 실행·동의 검증·실행 기록은 기존 실행 관리(<code>gui.RunController</code>), 실행 계획(<code>runplan</code>), 실행 기록(<code>runs</code>)을 그대로 쓴다. 판정·복원 동작은 바꾸지 않는다.</li>
 <li>PC별 설정·수동 검토·공유 ZIP은 기존 창을 연다.</li>
-<li>무인 실행(<code>--unattended</code>)은 원격·에이전트가 다루는 기존 화면(<a class="idref" href="#REQ-DIST-002">REQ-DIST-002</a>, <a class="idref" href="#REQ-FOLLOWUP-003">REQ-FOLLOWUP-003</a>)을 쓴다.</li>
+<li>무인 실행(<code>--unattended</code>)의 준비·실행은 원격·에이전트가 다루는 기존 화면(<a class="idref" href="#REQ-DIST-002">REQ-DIST-002</a>)을 쓰고, 정상 완주 후 자동 닫기 조건을 만족하면 공용 결과 화면을 연다(<a class="idref" href="#REQ-FOLLOWUP-003">REQ-FOLLOWUP-003</a>).</li>
 <li>공용 화면을 띄우지 못하면 안내 한 줄을 출력하고 기존 화면을 연다.</li>
 <li>진행 창을 닫아도 시험은 계속되고, 시험이 끝날 때까지 진행 창을 다시 연다.</li>
 </ul>

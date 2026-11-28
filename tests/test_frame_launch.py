@@ -79,6 +79,15 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual([{'status': 'FAIL', 'level': 'bad', 'item': 'TC_B B', 'reason': '값이 다름'}], data['rows'])
         self.assertEqual(str(report), data['buttons'][0]['open'])
 
+    def test_unattended_result_only_arms_after_completed_checklist(self):
+        record = FakeRecord('.', {'run_id': 'R1', 'action': 'run-winupdate', 'status': 'completed'})
+        view = fl.unattended_result_data(record, '.')
+        self.assertEqual(60, view['auto_close']['seconds'])
+        self.assertIn('close', [button['key'] for button in view['buttons']])
+        for status in ('stopped', 'abnormal', 'uac_cancelled', 'running'):
+            record.data['status'] = status
+            self.assertIsNone(fl.unattended_result_data(record, '.'))
+
     def test_uac_cancel_is_not_shown_as_failure(self):
         record = FakeRecord('.', {'run_id': 'R3', 'action': 'run-regression', 'status': 'uac_cancelled',
                                   'verdicts': {}, 'reports': []})

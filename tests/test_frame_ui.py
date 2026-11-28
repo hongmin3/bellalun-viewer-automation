@@ -29,6 +29,14 @@ class ScreenDataTests(unittest.TestCase):
             self.assertEqual(ui.PALETTE, data['palette'])
             json.dumps(data, ensure_ascii=False)
 
+    def test_result_countdown_is_opt_in_and_localized(self):
+        args = ('Bellalun', '결과', {'text': '완료', 'level': 'ok'}, [], [], [])
+        self.assertNotIn('auto_close', ui.result(*args))
+        data = ui.result(*args, auto_close_seconds=60)
+        self.assertEqual(data['auto_close']['seconds'], 60)
+        self.assertIn('{0}', data['auto_close']['title_format'])
+        self.assertIn('자동 닫기 멈춤', data['auto_close']['stop_label'])
+
     def test_unknown_screen_is_rejected(self):
         with self.assertRaises(ValueError):
             ui._base('wizard', 'P', 'x')
@@ -102,7 +110,18 @@ class ShowTests(unittest.TestCase):
 
 @unittest.skipUnless(os.name == 'nt' and shutil.which('powershell'), 'Windows PowerShell 필요')
 class RenderTests(unittest.TestCase):
-    """실제 WinForms로 그려 PNG를 저장한다. 창은 그린 즉시 닫힌다."""
+    """실제 WinForms의 렌더링과 결과 창 자동 닫기를 확인한다."""
+
+    def test_result_closes_when_countdown_expires(self):
+        data = ui.result('P', '무인 실행 결과', {'text': '완료', 'level': 'ok'}, [], [], [],
+                         auto_close_seconds=1)
+
+        def bounded_run(command, **kwargs):
+            return subprocess.run(command, timeout=20, **kwargs)
+
+        answer = ui.show(data, runner=bounded_run)
+        self.assertEqual('auto_closed', answer['action'])
+        self.assertEqual('expired', answer['auto_close_reason'])
 
     def test_each_screen_renders_to_png(self):
         screens = {

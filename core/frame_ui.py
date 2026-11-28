@@ -113,11 +113,20 @@ def progress(product, heading, lines, events_path, process_id, stop_path=None,
     return data
 
 
-def result(product, heading, headline, lines, rows, buttons):
+def result(product, heading, headline, lines, rows, buttons, *, auto_close_seconds=None):
     """5. 결과 화면. rows: [{'status','level','item','reason'}] — 사람이 확인할 TC."""
     data = _base('result', product, heading)
     data.update(headline=headline, lines=list(lines), rows=list(rows), columns=list(RESULT_COLUMNS),
                 rows_label='사람이 확인할 항목', buttons=list(buttons))
+    if auto_close_seconds is not None:
+        if type(auto_close_seconds) is not int or auto_close_seconds < 1:
+            raise ValueError('결과 자동 닫기 시간은 양의 정수 초여야 합니다.')
+        data['auto_close'] = {
+            'seconds': auto_close_seconds,
+            'title_format': '{0} · {1}초 뒤 자동 닫힘(무인 실행)',
+            'stopped_title_format': '{0} · 자동 닫기 꺼짐(사람이 조작함)',
+            'stop_label': '자동 닫기 멈춤',
+        }
     return data
 
 

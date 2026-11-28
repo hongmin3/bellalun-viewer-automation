@@ -116,6 +116,7 @@ function Add-Button($parent, $choice) {
     if ($choice.primary) { Paint-Primary $b }
     $b.Add_Click({
         $c = $this.Tag
+        Stop-ResultAutoClose 'input'
         if ($c.open) { try { Start-Process -FilePath $c.open } catch {} ; return }
         Finish-With $c.key
     })
@@ -132,6 +133,24 @@ function Finish-With($action) {
         $script:answer.checked = $keys; $script:answer.toggles = $values
     }
     $f.Close()
+}
+function Stop-ResultAutoClose([string]$reason) {
+    if (-not $script:resultClock -or -not $script:resultClock.IsRunning) { return }
+    $script:resultClock.Stop()
+    $script:resultTimer.Stop()
+    $script:resultCloseReason = $reason
+    $resultStop.Enabled = $false
+    $f.Text = $d.auto_close.stopped_title_format -f $d.window_title
+}
+function Watch-ResultMouse($control) {
+    if ($control -ne $resultStop) {
+        $control.Add_MouseDown({ Stop-ResultAutoClose 'input' })
+        $control.Add_MouseWheel({ Stop-ResultAutoClose 'input' })
+    }
+    if ($control -is [Windows.Forms.DataGridView] -or $control -is [Windows.Forms.ScrollableControl]) {
+        $control.Add_Scroll({ Stop-ResultAutoClose 'input' })
+    }
+    foreach ($child in $control.Controls) { Watch-ResultMouse $child }
 }
 $script:combos = @{}
 
@@ -270,6 +289,48 @@ if ($d.screen -eq 'confirm') {
     }
 }
 
+if ($d.screen -eq 'result' -and $d.auto_close -and -not $Snapshot) {
+    $seconds = [int]$d.auto_close.seconds
+    $script:resultClock = New-Object Diagnostics.Stopwatch
+    $script:resultTimer = New-Object Windows.Forms.Timer
+    $script:resultTimer.Interval = 150
+    $resultStop = New-Object Windows.Forms.Button
+    $resultStop.Text = $d.auto_close.stop_label
+    $resultStop.AutoSize = $true
+    $resultStop.Height = 38
+    $resultStop.Add_Click({ Stop-ResultAutoClose 'stop' })
+    $footer.Controls.Add($resultStop)
+    $f.KeyPreview = $true
+    $f.Add_KeyDown({
+        param($sender, $event)
+        if ($event.KeyValue -lt 124 -or $event.KeyValue -gt 135) {
+            Stop-ResultAutoClose 'input'
+        }
+    })
+    $script:resultTimer.Add_Tick({
+        if (-not $script:resultClock.IsRunning) { return }
+        $left = [int][Math]::Ceiling($seconds - $script:resultClock.Elapsed.TotalSeconds)
+        if ($left -le 0) {
+            $script:resultClock.Stop()
+            $script:resultTimer.Stop()
+            $script:resultCloseReason = 'expired'
+            Finish-With 'auto_closed'
+        } else {
+            $f.Text = $d.auto_close.title_format -f $d.window_title,$left
+        }
+    })
+    $f.Add_Shown({
+        $f.Text = $d.auto_close.title_format -f $d.window_title,$seconds
+        Watch-ResultMouse $f
+        $script:resultClock.Start()
+        $script:resultTimer.Start()
+    })
+    $f.Add_FormClosed({
+        $script:resultTimer.Stop()
+        $script:resultTimer.Dispose()
+    })
+}
+
 if ($Snapshot) {
     $f.Add_Shown({
         $f.Refresh(); [Windows.Forms.Application]::DoEvents()
@@ -282,6 +343,7 @@ if ($Snapshot) {
     })
 }
 [void]$f.ShowDialog()
+if ($script:resultCloseReason) { $script:answer.auto_close_reason = $script:resultCloseReason }
 $json = $script:answer | ConvertTo-Json -Compress -Depth 6
 [IO.File]::WriteAllText($Out, $json, (New-Object Text.UTF8Encoding($false)))
 $f.Dispose()

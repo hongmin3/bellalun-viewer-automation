@@ -3,7 +3,7 @@
 
 1. 시작 → 2. 준비 점검 → 3. 실행 동의 → 4. 진행 → 5. 결과.
 시험 실행·동의 검증·실행 기록은 기존 `gui.RunController`·`runplan`·`runs`를 그대로 쓴다.
-PC별 설정·수동 검토는 기존 창을 열고, 공유 ZIP 범위 선택은 공용 확인 화면을 쓴다. 무인 실행(`--unattended`)은 기존 Tk 화면을 쓴다.
+PC별 설정·수동 검토는 기존 창을 열고, 공유 ZIP 범위 선택은 공용 확인 화면을 쓴다. 무인 실행(`--unattended`)도 정상 완주 뒤 공용 결과 화면을 쓴다.
 """
 from __future__ import annotations
 
@@ -151,7 +151,7 @@ def _first_reason(row):
     return ''
 
 
-def result_data(record, workspace):
+def result_data(record, workspace, *, auto_close_seconds=None):
     from .completion_notice import primary_report
     data = record.data
     verdicts = {k: v for k, v in (data.get('verdicts') or {}).items() if k in ui.VERDICT_LEVEL}
@@ -178,7 +178,17 @@ def result_data(record, workspace):
         buttons.append(ui.button('report', '레포트 열기', primary=True, open_path=report))
     buttons += [ui.button('folder', '결과 폴더 열기', open_path=Path(workspace) / 'Reports'),
                 ui.button('review', '수동 검토'), ui.button('share', '공유 ZIP'), ui.button('home', '처음으로')]
-    return ui.result(product_label(), '결과', headline, [line for line in lines if line.strip()], rows, buttons)
+    if auto_close_seconds is not None:
+        buttons.append(ui.button('close', '닫기'))
+    return ui.result(product_label(), '결과', headline, [line for line in lines if line.strip()], rows,
+                     buttons, auto_close_seconds=auto_close_seconds)
+
+
+def unattended_result_data(record, workspace):
+    from .auto_close import AUTO_CLOSE_SECONDS, completed_checklist
+    if completed_checklist(record.data):
+        return result_data(record, workspace, auto_close_seconds=AUTO_CLOSE_SECONDS)
+    return None
 
 
 #: 공유 ZIP 범위 선택(REQ-QA-004)의 선택 항목. 공용 확인 화면의 토글로 보인다(`frame/FRAME.md` 4절 3-후속).
