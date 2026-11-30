@@ -157,7 +157,7 @@ def completed_report(reports_dir, command, since, scope=None):
             data = json.loads(path.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             continue
-        if not health.completed_report_data(data, command):
+        if not health.completed_report_data(data, command, scope=scope):
             continue
         rows = data.get('results', [])
         verdicts = {}
@@ -707,9 +707,9 @@ def main(argv=None):
                 combined = {'combined': True} if '--with-basic' in arguments else {}
                 # 선택 회귀(REQ-SPEEDUP-002)는 엔진과 같은 선택 목록으로 계획 지문을 만든다.
                 from core.selection import from_arguments
-                picked = from_arguments(arguments) if arguments[0] == 'run-regression' else None
+                picked = from_arguments(arguments)
                 if picked:
-                    combined['selected'] = picked['executed']
+                    combined['selected'] = picked
                 record = RunRecord.create(layout.workspace, arguments[0],
                                           build_plan(layout, config, arguments[0], **combined))
                 os.environ['BELLALUN_QA_RUN'] = record.data['run_id']

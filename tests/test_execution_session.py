@@ -77,8 +77,16 @@ def test_real_cli_dispatch_waits_for_restore_and_updates_report(tmp_path, monkey
     monkeypatch.setattr(module, 'stop_product', lambda ctx: None)
     monkeypatch.setattr(module, 'start_services', lambda: None)
     monkeypatch.setattr(module, 'roots_from_config', lambda *a, **k: {'images': image_root})
-    monkeypatch.setattr(run, 'Context', lambda path: ctx)
-    monkeypatch.setattr(runplan, 'build_plan', lambda *a: {'plan_id': 'fixed', 'execution_fingerprint': 'fixed'})
+    monkeypatch.setattr(run, 'Context', lambda path, **_: ctx)
+    proof = {'status': 'confirmed', 'root': str(image_root), 'reason': '가상 Viewer 로그'}
+    monkeypatch.setattr('core.viewer_data_path.discover', lambda _: proof)
+
+    def build_plan(*args, viewer_data_path):
+        assert viewer_data_path == proof
+        assert args[1]['data_dir'] == str(image_root)
+        return {'plan_id': 'fixed', 'execution_fingerprint': 'fixed'}
+
+    monkeypatch.setattr(runplan, 'build_plan', build_plan)
     def body(ctx, args):
         if storage_mode != 'shared-unchanged':
             image.write_bytes(b'changed')

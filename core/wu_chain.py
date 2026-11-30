@@ -328,6 +328,8 @@ def blocked_results(stage_id, title, kind, reason):
     outputs = STAGE_OUTPUTS.get(stage_id) or [(stage_id, title)]
     if kind == "user_stop":
         return [user_stop_result(tc_id, tc_title, stage_id, reason) for tc_id, tc_title in outputs]
+    if kind == "viewer_path_conflict":
+        return _path_conflict_results(stage_id, outputs, reason)
     label = "단계 시간 상한 초과" if kind == "timeout" else "Viewer 응답 없음"
     produced = []
     for tc_id, tc_title in outputs:
@@ -340,6 +342,21 @@ def blocked_results(stage_id, title, kind, reason):
             expected="단계가 시간 상한 안에 끝나고 Viewer가 응답한다",
             actual={"kind": kind, "reason": reason})
         produced.append(r)
+    return produced
+
+
+def _path_conflict_results(stage_id, outputs, reason):
+    from core.result import TCResult
+    produced = []
+    for tc_id, tc_title in outputs:
+        result = TCResult(tc_id, tc_title)
+        result.blocked(
+            0, f"{stage_id} Viewer 데이터 경로 불일치",
+            f"{reason}\n해제 조건: Viewer가 쓰는 경로를 다시 감지한 뒤 새 회차로 시험한다."
+            "\n이 실행으로 말할 수 없는 것: 해당 단계의 제품 동작.",
+            expected="실행 계획에 확정한 Viewer 데이터 경로 유지",
+            actual={"kind": "viewer_path_conflict", "reason": reason})
+        produced.append(result)
     return produced
 
 
@@ -403,7 +420,10 @@ def run_stage(fn, ctx, stage_id, title, *, guarded, timeout=None, monitor_factor
     produced = None
     try:
         try:
-            produced = guarded(fn, ctx, stage_id, title)
+            from core.attention_evidence import capture_during
+            root = getattr(ctx, "evidence_root", None) if getattr(ctx, "capture_live_attention", False) else None
+            with capture_during(root, getattr(ctx, "run_id", None)):
+                produced = guarded(fn, ctx, stage_id, title)
         except KeyboardInterrupt:
             if not tripped.is_set():
                 raise
@@ -415,6 +435,13 @@ def run_stage(fn, ctx, stage_id, title, *, guarded, timeout=None, monitor_factor
         trip = {"kind": monitor.kind or "timeout",
                 "reason": monitor.reason or "단계 감시자가 중단했다."}
         return blocked_results(stage_id, title, trip["kind"], trip["reason"]), trip
+    proof = getattr(ctx, "viewer_data_path", None)
+    if isinstance(proof, dict) and proof.get("status") == "confirmed":
+        from core.viewer_data_path import detect_conflict
+        if conflict := detect_conflict(proof):
+            ctx.viewer_path_conflict = conflict
+            trip = {"kind": "viewer_path_conflict", "reason": conflict["reason"], "evidence": conflict}
+            return blocked_results(stage_id, title, trip["kind"], trip["reason"]), trip
     return produced or [], None
 
 
@@ -586,7 +613,11 @@ def result_from_dict(data):
                               item.get("note", ""),
                               blocks_verdict=item.get("blocks_verdict"),
                               # OCR 판독 대조표(REQ-REPORT-002)도 저장점·부분 리포트에서 다시 보인다.
-                              reading_evidence=item.get("reading_evidence")))
+                              reading_evidence=item.get("reading_evidence"),
+                              attention_evidence=item.get("attention_evidence")))
+        r.checks[-1].observation_evidence = item.get("observation_evidence")
+        r.checks[-1].interrupted = item.get("interrupted") is True
+        r.checks[-1].interrupted_step = item.get("interrupted_step")
         # 기록 시각은 처음 판정한 시각을 유지한다(REQ-SPEEDUP-008). 저장점에서 다시
         # 읽을 때 새로 찍으면 결합·WU 리포트의 모든 판정이 리포트 작성 시각이 된다.
         if item.get("recorded_at"):

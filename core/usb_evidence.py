@@ -20,6 +20,21 @@ from core import imginfo
 class ObservationError(RuntimeError):
     """독립 관찰을 확보하지 못해 식별자를 단정할 수 없음."""
 
+    def __init__(self, message, *, path=None, error=None):
+        self.evidence = {}
+        if path is not None:
+            self.evidence["path"] = str(path)
+            message = f"{message} 경로 {path}"
+        if error is not None:
+            self.evidence["os_error"] = os_error_details(error)
+            message += f" ({type(error).__name__}: {error})"
+        super().__init__(message)
+
+
+def os_error_details(error):
+    return {"type": type(error).__name__, "errno": getattr(error, "errno", None),
+            "winerror": getattr(error, "winerror", None), "message": str(error)}
+
 
 @dataclass(frozen=True)
 class LogCursor:
@@ -51,9 +66,9 @@ def log_cursor(data_dir, *, now=None) -> LogCursor:
             stream.seek(max(0, offset - 128))
             anchor = stream.read(offset - max(0, offset - 128))
     except OSError as error:
-        raise ObservationError("Viewer 로그 시작 위치를 읽지 못했습니다.") from error
+        raise ObservationError("Viewer 로그 시작 위치를 읽지 못했습니다.", path=path, error=error) from error
     if offset % 2 or (offset > 2 and not anchor.endswith(b"\n\x00")):
-        raise ObservationError("Viewer 로그의 마지막 줄 기록이 끝나지 않았습니다.")
+        raise ObservationError("Viewer 로그의 마지막 줄 기록이 끝나지 않았습니다.", path=path)
     return LogCursor(path, offset, _identity(stat), max(0, offset - 128), anchor, captured)
 
 
@@ -81,7 +96,7 @@ def _fresh_lines(cursor: LogCursor, max_bytes: int) -> list[str]:
             if _identity(cursor.path.stat()) != cursor.identity:
                 raise ObservationError("선택 관찰 도중 Viewer 로그가 교체되었습니다.")
     except OSError as error:
-        raise ObservationError("선택 관찰 로그를 읽지 못했습니다.") from error
+        raise ObservationError("선택 관찰 로그를 읽지 못했습니다.", path=cursor.path, error=error) from error
     try:
         # A writer may be in the middle of a UTF-16 code unit or line; poll it.
         text = tail[:len(tail) - len(tail) % 2].decode("utf-16le")

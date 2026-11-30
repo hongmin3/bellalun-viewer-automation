@@ -515,6 +515,10 @@ Windows Update의 원문 Step 접이식 설명이 비어 있는 기존 한계를
 #### 관련 테스트
 TEST-REPORT-001, `tests/test_result_reports.py`.
 
+#### 실패 원인과 후속 확인
+
+리포트에서 실패·수동 확인 항목마다 실제 체크리스트 위치, 기대·관찰 결과, 확인 근거와 후속 확인을 연결한다. 동일한 환경·관찰 장애는 관련 TC를 묶어 보여준다. 이번 실행 중 제품 창을 확보했으면 판정 시점 증거로 연결하고, 참고용 후속 이미지와 캡처 실패 사유는 구별한다. 판정 원문과 근거를 JSON 및 전달 묶음에서 추적할 수 있게 유지한다.
+
 ### REQ-REPORT-002 OCR 판독 대조표
 
 #### 하는 일
@@ -988,6 +992,12 @@ WU_10은 Setting 화면 표시 시험이라 Export/Import 비교 대상이 아�
 #### 안 될 때
 실행 차단 항목이 있으면 저장점을 만들지 않고 종료 코드 2로 멈춘다. 미등록 환경은 판정을 막지 않는다.
 
+### REQ-WU-007 실제 Viewer 데이터 경로 확인
+
+준비 점검에서 설정 경로와 로컬 드라이브의 제품 데이터 경로 후보를 조회한다. 최근 Viewer 이벤트와 새로 추가되는 로그를 관찰하고, 영상 저장 경로가 있으면 실제 저장 루트와 대조한다. 오래된 폴더의 존재만으로 확정하지 않는다. 확인된 경로와 근거를 실행 계획에 표시하고 현재 실행에 적용한다. 사용자가 저장을 선택하면 PC별 설정에 반영한다.
+
+확인하지 못했거나 둘 이상의 활성 경로가 충돌하면 제품 데이터 보존·DB 복원 전에 중단한다. 실행 프로세스는 동의받은 경로의 증거를 다시 확인한다. 실행 중 경로 충돌을 확인하면 후속 시험을 중단하고 처음 확정한 경로로 복원을 마친다. 실행 계획·리포트에는 설정 경로, 사용 경로와 경로 판정 근거를 기록한다.
+
 ### REQ-WU-005 Windows Update 전후 근거와 변화 감지 실행
 
 #### 하는 일
@@ -1061,13 +1071,13 @@ OS 정보는 레지스트리와 kernel32를 먼저 쓴다. KB 목록을 읽는 P
    - `TC_Basic_WorkFlow_08`(Print Overlay)·`TC_Basic_WorkFlow_15`(Image Overlay): 그 Overlay를 설정하는 `TC_Basic_WorkFlow_03`
    - `TC_Basic_WorkFlow_14`(설정 Export/Import): Step 7이 Print Overlay 목록(`dicom.print_overlay`)의 행을 열거해 대조하므로 그 행과 Image Overlay(`display.overlay`) 행을 만드는 `TC_Basic_WorkFlow_03`. 기준 상태에는 Print Overlay 행이 없어 WF03 없이 돌리면 목록이 비어 Step 7이 FAIL한다(2026-11-16 설치판 1.0.23 선택 실행 `20261116-191248-48515288` 실측)
 4. 실행 순서는 기본 전체와 같은 개정 체크리스트 순서다. 각 TC의 진입 함수·판정·감시(`guarded`)는 기본 전체와 같은 것을 쓴다.
-5. XIPL은 기본 전체와 같이 01~07을 한 단계(`TC_XIPL_compatibility`)로 실행한다. `TC_XIPL_compatibility_0N`을 지정해도 이 단계 전체를 실행한다.
+5. XIPL 개별 ID를 선택하면 해당 하위 TC만 실행한다. `xipl` 묶음 지정은 01~07을 실행한다.
 6. 선택하지 않은 TC는 결과에 넣지 않는다. 사람 전용 SKIP 행(REQ-TCUP-001)도 넣지 않는다. 실행하지 않은 TC를 SKIP이나 PASS로 적지 않는다.
 
 #### 입력 검사
 - TC ID는 정식 ID나 짧은 이름(`wf08`, `install02`, `xipl`)으로 받는다. 모르는 이름은 제품을 조작하기 전에 거부한다(종료 코드 2).
 - 선택 결과가 기본 전체의 모든 단계와 같으면 거부하고 `run-regression`(전체)을 쓰라고 안내한다.
-- `--select`는 `run-regression`에만 쓴다.
+- `--select`는 `run-regression`과 `run-winupdate`에서 쓴다. WU에서는 결합 실행과 동시에 사용하지 않는다.
 
 #### 표시와 집계
 - 리포트와 실행 기록의 `run_scope`는 `selected`다. meta `selection`에 요청 TC, 추가된 선행 TC, smoke, 실제 실행 순서를 남긴다.
@@ -1090,6 +1100,10 @@ OS 정보는 레지스트리와 kernel32를 먼저 쓴다. KB 목록을 읽는 P
 - 판정 기준·Expected·입력 안전 가드를 바꾸지 않는다. 선택 실행의 결과를 전체 회귀 PASS로 합산하지 않는다.
 - 릴리스 수용은 지금처럼 기본과 WU 전체를 따로 실행한다.
 - 기존 `run-regression`(인자 없음)의 단계 구성과 순서는 바꾸지 않는다.
+
+### REQ-SPEEDUP-010 설치판 TC 선택 실행
+
+기본기능·Windows Update 탭의 선택 실행에서 TC를 한 개 이상 고를 수 있다. 실행 전 확인에 요청 TC, 선행 단계, 실제 순서, 데이터 복원 범위를 함께 표시한다. Windows Update는 선택한 체크리스트 행에 대응하는 하위 TC만 수행하고, 공통 선행 단계는 한 번 실행한다. WU09가 선택에 포함될 때 USB를 사용하며 수동 전용 행은 선택 목록에 넣지 않는다. 선택 결과와 저장점은 전체 범위와 구별하고 전체 회귀 및 배포 승인 집계에서 제외한다.
 
 ### REQ-SPEEDUP-003 복원 단계 안의 시간 기록
 
@@ -1995,7 +2009,7 @@ USB 부재·예외·실패와 TC10의 빈/부분 결과를 확인하고 실시�
 | REQ-VERDICT-004 | `core/report_layout.py`, `core/frame_checklist.py`, `core/result.py`, `run.py`, `tools/release_gate.py`, `tests/winupdate.py` | TEST-VERDICT-004; `tests/test_verdict_criteria.py`, `tests/test_user_action_steps.py`, `tests/test_release_gate.py`, `tests/test_wu_skip_policy.py`, `tests/test_frame_checklist.py` | verified |
 | REQ-VERDICT-005 | `core/env_health.py`, `run.py` | TEST-VERDICT-004; `tests/test_verdict_criteria.py` | verified |
 | REQ-VERDICT-006 | `run.py`, `core/wu_chain.py`, `core/xipl.py`, `tests/xipl_flows.py` | TEST-VERDICT-004; `tests/test_verdict_criteria.py`, `tests/test_xipl_save_dialog.py`, `tests/test_wu_chain.py` | verified |
-| REQ-REPORT-001 | `core/result.py`, `core/checklist.py`, `core/report_layout.py`, `core/winupdate_report.py`, `run.py`, `tests/winupdate.py` | TEST-REPORT-001; `tests/test_result_reports.py`, `tests/test_user_action_steps.py`, `tests/test_report_layout.py`, `tests/test_xipl_preparation_report.py`, `tests/test_report_summary.py`, `tests/test_wu_chain.py`, `tests/test_wu_checkpoint_retry.py` | verified |
+| REQ-REPORT-001 | `core/result.py`, `core/checklist.py`, `core/report_layout.py`, `core/winupdate_report.py`, `run.py`, `tests/winupdate.py`, `core/attention_evidence.py`, `bellalunauto/share.py`, `tools/run_installed_gui.py` | TEST-REPORT-001; `tests/test_result_reports.py`, `tests/test_user_action_steps.py`, `tests/test_report_layout.py`, `tests/test_xipl_preparation_report.py`, `tests/test_report_summary.py`, `tests/test_wu_chain.py`, `tests/test_wu_checkpoint_retry.py`, `tests/test_attention_report.py` | verified |
 | REQ-REPORT-002 | `core/reading_evidence.py`, `core/atomic_metadata.py`, `core/report_layout.py`, `core/result.py`, `core/wu_chain.py`, `core/image_overlay.py`, `core/print_overlay.py`, `tests/xipl_flows.py`, `tests/workflow03.py`, `tests/workflow08.py`, `tests/workflow15.py`, `tests/system_compat.py` | TEST-REPORT-002; `tests/test_reading_evidence.py`, `tests/test_image_overlay.py` | verified |
 | REQ-REPORT-003 | `core/manual_review.py`, `core/result.py`, `core/automation_health.py`, `bellalunauto/qa_dialogs.py`, `tools/reviewed_report.py` | TEST-REPORT-003; `tests/test_manual_review.py` | verified |
 | NFR-BOUNDARY-001 | `.gitignore`, `config.example.json` | TEST-BOUNDARY-001 | implemented |
@@ -2011,10 +2025,12 @@ USB 부재·예외·실패와 TC10의 빈/부분 결과를 확인하고 실시�
 | REQ-WU-002 | `core/wu_chain.py`, `run.py` | TEST-WU-002; `tests/test_wu_chain.py`, `tests/test_wu_checkpoint_retry.py` | verified |
 | REQ-WU-003 | `core/result.py`, `tests/winupdate.py`, `core/winupdate_report.py` | TEST-WU-003; `tests/test_wu_skip_policy.py`, `tests/test_wu_tool_missing.py` | verified |
 | REQ-WU-004 | `core/env_preflight.py`, `core/environment_match.py`, `core/screen_contract.py`, `verified_environments.json`, `run.py` | TEST-WU-004; `tests/test_preflight.py`, `tests/test_environment_match.py`, `tests/test_screen_contract.py` | verified |
+| REQ-WU-007 | `core/viewer_data_path.py`, `core/usb_evidence.py`, `bellalunauto/frame_launch.py`, `bellalunauto/runplan.py`, `core/wu_chain.py`, `run.py` | `tests/test_viewer_data_path.py`, `tests/test_frame_selected_launch.py` | verified |
 | REQ-WU-005 | `core/update_evidence.py`, `core/winupdate_report.py`, `run.py` | TEST-WU-005; `tests/test_update_evidence.py` | verified |
 | REQ-WU-006 | `core/failure_evidence.py`, `core/setting_values.py`, `tools/wu_flake_stats.py`, `tests/winupdate.py`, `tests/workflow14.py`, `run.py` | TEST-WU-006; `tests/test_failure_evidence.py`, `tests/test_wu_flake_stats.py`, `tests/test_workflow14_evidence.py` | verified |
 | REQ-SPEEDUP-001 | `run.py`, `core/wu_chain.py`, `bellalunauto/runplan.py`, `bellalunauto/app.py`, `tools/installed_release_gate.py`, `tools/run_installed_suites.py` | TEST-SPEEDUP-001; `tests/test_combined_run.py` | verified |
 | REQ-SPEEDUP-002 | `run.py`, `core/selection.py`, `core/automation_health.py`, `core/result.py`, `bellalunauto/runplan.py`, `bellalunauto/app.py`, `bellalunauto/runs.py`, `tools/impact_scope.py`, `tools/installed_release_gate.py`, `tools/release_gate.py`, `tools/run_installed_suites.py`, `tools/recover_preservation.py`, `remote/winrm_executor.py` | TEST-SPEEDUP-002; `tests/test_selected_run.py`, `tests/test_impact_scope.py` | verified |
+| REQ-SPEEDUP-010 | `core/selection.py`, `core/run_preparation.py`, `core/execution_session.py`, `core/automation_health.py`, `bellalunauto/app.py`, `bellalunauto/gui.py`, `bellalunauto/frame_launch.py`, `bellalunauto/runplan.py`, `run.py`, `tests/winupdate.py` | `tests/test_frame_selected_launch.py`, `tests/test_selected_run.py` | verified |
 | REQ-SPEEDUP-003 | `core/preservation_storage.py`, `core/execution_session.py`, `core/phase_timer.py` | TEST-SPEEDUP-003; `tests/test_restore_timing.py` | verified |
 | REQ-SPEEDUP-004 | `core/flows.py`, `core/ui.py`, `tests/workflow13.py` | TEST-SPEEDUP-004; `tests/test_state_waits.py` | verified |
 | REQ-SPEEDUP-005 | `core/flows.py`, `core/viewer_processing.py`, `tests/workflow02.py`, `tests/workflow10.py`, `tests/workflow11.py`, `tests/workflow12.py`, `tests/workflow13.py` | TEST-SPEEDUP-005; `tests/test_viewer_reuse.py` | verified |

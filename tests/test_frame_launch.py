@@ -104,7 +104,8 @@ class ScreenTests(unittest.TestCase):
         data = fl.inspect_data([], ['Viewer 실행 파일을 입력하세요.'])
         self.assertEqual('bad', data['headline']['level'])
         self.assertTrue(all(not t['enabled'] for t in data['targets']))
-        self.assertEqual(['run-regression', 'run-winupdate'], [t['key'] for t in data['targets']])
+        self.assertEqual(['run-regression', 'run-winupdate', 'select-basic', 'select-wu'],
+                         [t['key'] for t in data['targets']])
 
     def test_diagnostic_failures_warn_without_blocking(self):
         data = fl.inspect_data([{'name': 'DB 접속', 'ok': False, 'detail': 'x', 'fix': 'y'}])
@@ -223,7 +224,7 @@ class FlowTests(unittest.TestCase):
                 screens.append(data['screen'])
                 return next(answers)
 
-            with mock.patch('bellalunauto.gui.load_gui_config', return_value={}),                  mock.patch('bellalunauto.gui.RunController', Controller),                  mock.patch('bellalunauto.gui.validate_config', return_value=[]),                  mock.patch('bellalunauto.app.diagnostics', return_value=[]),                  mock.patch('bellalunauto.runs.latest_run', return_value=None),                  mock.patch('bellalunauto.runplan.build_plan', return_value={'action': 'run-regression'}),                  mock.patch('bellalunauto.runplan.format_plan', return_value='계획'),                  mock.patch('core.run_preparation.preparation_items', return_value=[]),                  mock.patch('core.run_preparation.preparation_complete', return_value=True),                  mock.patch('core.run_preparation.validate_preparation'):
+            with mock.patch('core.viewer_data_path.discover', return_value={'status': 'confirmed', 'root': 'C:/BellalunData'}), mock.patch('bellalunauto.gui.load_gui_config', return_value={}),                  mock.patch('bellalunauto.gui.RunController', Controller),                  mock.patch('bellalunauto.gui.validate_config', return_value=[]),                  mock.patch('bellalunauto.app.diagnostics', return_value=[]),                  mock.patch('bellalunauto.runs.latest_run', return_value=None),                  mock.patch('bellalunauto.runplan.build_plan', return_value={'action': 'run-regression'}),                  mock.patch('bellalunauto.runplan.format_plan', return_value='계획'),                  mock.patch('core.run_preparation.preparation_items', return_value=[]),                  mock.patch('core.run_preparation.preparation_complete', return_value=True),                  mock.patch('core.run_preparation.validate_preparation'):
                 self.assertEqual(0, fl.launch(layout, show=show))
         self.assertEqual(['home', 'inspect', 'confirm', 'progress', 'result'], screens)
         record.finish.assert_called_once_with(0)

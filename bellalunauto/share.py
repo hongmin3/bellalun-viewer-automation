@@ -72,6 +72,17 @@ def _references(value):
             yield from _references(child)
 
 
+def _attention_records(document):
+    if not isinstance(document, dict):
+        return
+    for row in document.get('results') or ():
+        for check in row.get('checks') or ():
+            record = check.get('attention_evidence')
+            if (isinstance(record, dict) and record.get('kind') == 'at-verdict'
+                    and isinstance(record.get('evidence'), str)):
+                yield record
+
+
 def _local_path(reference, source):
     reference = html.unescape(reference)
     parsed = urlsplit(reference)
@@ -140,13 +151,13 @@ def create_package(output, *, run_id, reports, review=None, include_evidence=Fal
     selected = {'evidence': bool(include_evidence), 'dicom': bool(include_dicom), 'logs': bool(include_logs)}
     mapping, payloads, documents = {}, {}, {}
 
-    def add(path, name):
+    def add(path, name, content=None):
         if _sensitive(path) or not path.is_file():
             raise ValueError('민감한 파일 또는 없는 파일은 공유할 수 없습니다: ' + path.name)
         if not _safe_name(name) or name.casefold() in {n.casefold() for n in mapping.values()}:
             raise ValueError('공유 파일 이름이 중복되거나 안전하지 않습니다: ' + name)
         mapping[path] = name
-        payloads[name] = path.read_bytes()
+        payloads[name] = path.read_bytes() if content is None else content
 
     for source in sources:
         if source.suffix.lower() not in _REPORTS or (source == review_path and source.suffix.lower() != '.json'):
@@ -164,6 +175,16 @@ def create_package(output, *, run_id, reports, review=None, include_evidence=Fal
     roots = {source.parent.parent / folder for source in sources for folder in ('Evidence', 'Log', 'Logs', 'DICOM')}
     roots = {root.resolve() for root in roots
              if root.resolve().is_relative_to(root.parent.resolve())}
+    attention_digests = {}
+    if re.fullmatch(r'[A-Za-z0-9_-]{1,80}', str(run_id)):
+        for source, document in documents.items():
+            if not isinstance(document, dict) or (document.get('meta') or {}).get('run_id') != run_id:
+                continue
+            for record in _attention_records(document):
+                target = _local_path(record['evidence'], source)
+                digest = record.get('sha256')
+                if target and isinstance(digest, str) and re.fullmatch(r'[a-f0-9]{64}', digest):
+                    attention_digests.setdefault(target, set()).add(digest)
     for source in sources:
         refs = list(_references(documents[source])) if source in documents else []
         if source.suffix.lower() == '.html':
@@ -178,12 +199,21 @@ def create_package(output, *, run_id, reports, review=None, include_evidence=Fal
                 raise ValueError('민감한 증거 파일은 공유할 수 없습니다: ' + target.name)
             evidence_root = max((root for root in roots if target.is_relative_to(root)),
                                 key=lambda root: len(root.parts))
-            name = kind + '/' + target.relative_to(evidence_root).as_posix()
+            relative_target = target.relative_to(evidence_root)
+            content = None
+            if relative_target.parts[0].casefold() == 'attention':
+                if (len(relative_target.parts) != 3 or relative_target.parts[1] != str(run_id)
+                        or target not in attention_digests or not target.is_file()):
+                    continue
+                content = target.read_bytes()
+                if attention_digests[target] != {hashlib.sha256(content).hexdigest()}:
+                    continue
+            name = kind + '/' + relative_target.as_posix()
             # 서로 다른 실행 루트까지 명시한 경우에도 같은 상대 경로를 구분한다.
             if name.casefold() in {item.casefold() for item in mapping.values()}:
                 prefix = hashlib.sha256(str(target).encode('utf-8')).hexdigest()[:16]
                 name = kind + '/' + prefix + '/' + target.relative_to(evidence_root).as_posix()
-            add(target, name)
+            add(target, name, content=content)
             if kind == 'logs' and target.suffix.lower() == '.json':
                 payloads[mapping[target]] = _failure_log_window(target)
 
@@ -197,8 +227,11 @@ def create_package(output, *, run_id, reports, review=None, include_evidence=Fal
 
     def rewrite_json(value, source, reference=False):
         if isinstance(value, dict):
-            return {key: rewrite_json(child, source, reference or key in {'evidence', 'logs', 'dicom'})
-                    for key, child in value.items()}
+            rewritten = {key: rewrite_json(child, source, reference or key in {'evidence', 'logs', 'dicom'})
+                         for key, child in value.items()}
+            if value.get('kind') == 'at-verdict' and rewritten.get('evidence') == '[공유 제외]':
+                rewritten['capture_error'] = '전달 묶음에서 화면 증거가 제외되었습니다.'
+            return rewritten
         if isinstance(value, list):
             return [rewrite_json(child, source, reference) for child in value]
         if reference and isinstance(value, str):
@@ -266,7 +299,19 @@ def verify_package(path) -> list[str]:
                 if name.lower().endswith('.html'):
                     refs = _html_references(data.decode('utf-8-sig'))
                 elif name.lower().endswith('.json'):
-                    refs = list(_references(json.loads(data.decode('utf-8-sig'))))
+                    document = json.loads(data.decode('utf-8-sig'))
+                    refs = list(_references(document))
+                    for record in _attention_records(document):
+                        ref = record['evidence']
+                        if ref == '[공유 제외]':
+                            continue
+                        ref = unquote(urlsplit(ref).path)
+                        target = posixpath.normpath(posixpath.join(posixpath.dirname(name), ref))
+                        prefix = ('evidence', 'attention', str(manifest.get('run_id')))
+                        if (tuple(target.split('/')[:-1]) != prefix
+                                or not record.get('sha256')
+                                or (files.get(target) or {}).get('sha256') != record['sha256']):
+                            errors.append('판정 시점 증거의 실행·해시 불일치: ' + name)
                 elif name.lower().endswith('.xlsx'):
                     _xlsx_check(data)
                 for ref in refs:

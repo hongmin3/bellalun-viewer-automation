@@ -55,6 +55,10 @@ python tools/release_gate.py --installed-verification work\gui-<버전>erificat
 
 실행 중에는 마우스·키보드를 쓰지 않는다. 아래 CLI 범위는 단독 TC·진단·개발 회귀용이며 전체 범위의 릴리스 근거가 되지 않는다.
 
+### 설치판 TC 선택 실행
+
+준비 점검에서 기본기능 또는 Windows Update의 **TC 선택**을 누르고 필요한 항목을 고른다. 실행 전 확인에서 데이터 경로, 선택한 TC, 자동 추가된 선행 단계, USB 및 원상복원 범위를 확인한다. Viewer의 실제 로그를 찾지 못하면 제품을 연 상태로 다시 점검한다. 선택 실행은 전체 회귀 수용이나 배포 게이트에 포함하지 않는다.
+
 ### 설치판 실행 범위
 
 `tools/run_installed_suites.py`의 `--suites`는 필수다. 다음 값 중 승인받은 것을 사용한다.

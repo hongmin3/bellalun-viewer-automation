@@ -38,7 +38,7 @@ def _resolve_data_dir(configured):
 
 
 class Context:
-    def __init__(self, config_path):
+    def __init__(self, config_path, *, defer_data_root=False):
         self.config_path = os.path.abspath(config_path)
         with open(self.config_path, encoding="utf-8") as f:
             self.cfg = json.load(f)
@@ -54,8 +54,9 @@ class Context:
             from core import screen, viewer_processing
             screen.configure_ocr(ocr_executable)
             viewer_processing.configure_ocr(ocr_executable)
-        self.cfg["data_dir"] = _resolve_data_dir(
-            self.cfg.get("data_dir", r"D:\BellalunData"))
+        self.configured_data_dir = self.cfg.get("data_dir", r"D:\BellalunData")
+        self.cfg["data_dir"] = (self.configured_data_dir if defer_data_root
+                                else _resolve_data_dir(self.configured_data_dir))
         self.db = BellalunDb(self.cfg.get("sql_server", r".\BELLALUN"))
         self.evidence_root = os.path.join(self.root, "Evidence")
         from core.ocr_selection import set_evidence_root
@@ -119,14 +120,19 @@ def _user_stop_requested(ctx, stage_id, index, total, interrupted=False):
     from core.wu_chain import user_stop_requested
     if not interrupted and not user_stop_requested():
         return False
+    path_conflict = getattr(ctx, 'viewer_path_conflict', None)
     ctx.user_stop = {'before_tc': stage_id, 'index': index, 'total': total,
+                     **({'kind': 'viewer_path_conflict', 'reason': path_conflict['reason']}
+                        if path_conflict else {}),
                      'completed_stages': index - 1,
                      **({'interrupted_tc': stage_id} if interrupted else {}),
                      'requested_seen': datetime.now().astimezone().isoformat(timespec='seconds')}
     ctx.execution_incomplete = True
     print()
     print('!' * 74)
-    if interrupted:
+    if path_conflict:
+        print(f"  Viewer 경로 충돌 — {path_conflict['reason']}")
+    elif interrupted:
         print(f'  사용자 안전 중단 — 진행 중이던 {stage_id}({index}/{total})를 멈췄습니다(BLOCKED로 기록).')
     else:
         print(f'  사용자 안전 중단 — {stage_id}({index}/{total})부터 실행하지 않고 멈춥니다.')
@@ -137,7 +143,7 @@ def _user_stop_requested(ctx, stage_id, index, total, interrupted=False):
 
 def _user_stop_trip(trip):
     """단계 감시자가 사용자 안전 중단으로 단계를 끊었는가."""
-    return bool(trip) and trip.get("kind") == "user_stop"
+    return bool(trip) and trip.get("kind") in {"user_stop", "viewer_path_conflict"}
 
 
 def user_stop_wu_rows(wu_results, live_extra=None):
@@ -168,6 +174,10 @@ def _execution_meta(ctx):
             'plan_id': plan.get('plan_id'), 'config_fingerprint': plan.get('config_fingerprint'),
             'execution_fingerprint': getattr(ctx, 'execution_fingerprint', None),
             'viewer_identity': plan.get('viewer'), 'baseline_identity': plan.get('baseline'),
+            **({'viewer_data_path': ctx.viewer_data_path}
+               if getattr(ctx, 'viewer_data_path', None) else {}),
+            **({'viewer_path_conflict': ctx.viewer_path_conflict}
+               if getattr(ctx, 'viewer_path_conflict', None) else {}),
             'restoration': getattr(ctx, 'restoration', {'status': 'pending'}),
             'execution_block': getattr(ctx, 'execution_block', None),
             **({'environment_outages': ctx.environment_outages}
@@ -906,6 +916,8 @@ def _finish_winupdate(ctx, wu_results, elapsed_minutes=0.0, source_note="",
         env.update(preflight["summary"])
     env["실행 방식"] = ("과거 결과 변환" if execution_mode == "historical" else
                          "소스 단독 시험" if execution_mode == "single" else
+                         "실시간 제품 시험(TC 선택 실행)"
+                         if getattr(ctx, "run_scope", None) == "selected" else
                          "실시간 제품 시험(기본+WU 결합 실행)"
                          if (extra_meta or {}).get("run_scope") == "combined" else "실시간 제품 시험")
     update_rows, update_meta = _wu_update_evidence(ctx, execution_mode)
@@ -971,7 +983,7 @@ def _finish_winupdate(ctx, wu_results, elapsed_minutes=0.0, source_note="",
     if source_note:
         print(f"  근거: {source_note}")
     label = ('단독 시험' if execution_mode == 'single' else
-             '과거 결과 변환' if execution_mode == 'historical' else '전체 회귀')
+             '과거 결과 변환' if execution_mode == 'historical' else regression_label(ctx))
     announce_done(wu_results, elapsed_minutes, result_paths, label=label)
     return 1 if any(r.verdict == "FAIL" for r in wu_results) else 0
 
@@ -1004,7 +1016,10 @@ def _wu_update_evidence(ctx, execution_mode):
 def _wu_preflight(ctx):
     """실시간 WU 체인 전 사전 점검과 검증된 환경 대조(REQ-WU-004). 조회만 한다."""
     from core import env_preflight
+    from core.run_preparation import requires_usb_for
     result = env_preflight.run_preflight(ctx.cfg, ctx.root)
+    if not requires_usb_for('run-winupdate', getattr(ctx, 'selection', None)):
+        result["items"] = [item for item in result["items"] if item.get("key") != "usb_drive"]
     for item in result["items"]:
         # 제품 조작 명령은 실행 동안 작업표시줄을 스스로 자동 숨김으로 둔다(core.ui.taskbar_autohidden).
         if item.get("key") == "taskbar_autohide":
@@ -1224,7 +1239,53 @@ def _basic_chain_stages():
 def _selected_chain_stages(stages, selection):
     """선택 회귀(REQ-SPEEDUP-002): 기본 사슬에서 선택·smoke·전제·선행 단계만 같은 순서로 남긴다."""
     executed = set(selection["executed"])
-    return [stage for stage in stages if stage[1] in executed]
+    numbers = selection.get("xipl")
+    selected = []
+    for stage in stages:
+        if stage[1] in executed:
+            selected.append(stage)
+        elif numbers and stage[1] in {"TC_XIPL_compatibility", "TC_XIPL_compatibility_subset"}:
+            fn = _xipl_runner(numbers)
+            selected.append((fn, stage[1], f"XIPL 연동 {', '.join(f'{n:02}' for n in numbers)}"))
+    return selected
+
+
+def _xipl_runner(numbers):
+    from core.wu_chain import STAGE_OUTPUTS
+    from tests.xipl_flows import _prepare, run_xipl_sequence
+
+    def execute(ctx):
+        if not {1, 2, 3, 6}.intersection(numbers):
+            return run_xipl_sequence(ctx, None, numbers)
+        try:
+            session = _prepare(ctx)
+        except Exception as exc:
+            from core.result import TCResult
+            rows = []
+            for number in numbers:
+                if getattr(ctx, "execution_block", None):
+                    break
+                if number in {1, 2, 3, 6}:
+                    tc_id, title = STAGE_OUTPUTS["TC_XIPL_compatibility"][number - 1]
+                    row = TCResult(tc_id, title)
+                    row.abort(0, "Viewer 시험 데이터 준비(Procedure +, F8)", exc)
+                    rows.append(row)
+                else:
+                    rows.extend(run_xipl_sequence(ctx, None, (number,)))
+            return rows
+        return run_xipl_sequence(ctx, session, numbers)
+
+    return execute
+
+
+def _selected_stage_results(produced, stage_id, selected):
+    """선택 XIPL 감시자가 합성한 결과에서 선택 범위의 TC만 남긴다."""
+    numbers = (selected or {}).get("xipl")
+    if not numbers or stage_id not in {"TC_XIPL_compatibility", "TC_XIPL_compatibility_subset"}:
+        return produced
+    expected = {f"TC_XIPL_compatibility_{n:02}" for n in numbers}
+    return [row for row in produced if not row.tc_id.startswith("TC_XIPL_compatibility_")
+            or row.tc_id in expected]
 
 
 def _regression_scope_skips(ctx, results, selection):
@@ -1395,7 +1456,13 @@ def _run_winupdate_chain(ctx, resume=False, with_basic=False):
                 for r in ctx.partial_results]
         meta = {"checkpoint_save_failed": problem, "partial_source_results": rows}
         try:
-            wu_results = winupdate.build_wu_results(winupdate.lookup_from_results(rows))
+            selection = getattr(ctx, "selection", None)
+            lookup = winupdate.lookup_from_results(rows)
+            if selection:
+                wu_results = winupdate.build_wu_results(lookup, selected=selection["requested"])
+                wu_results = user_stop_wu_rows(wu_results)
+            else:
+                wu_results = winupdate.build_wu_results(lookup)
             _finish_winupdate(ctx, wu_results, source_note="저장 실패로 중단",
                              execution_mode="live", chain_completed=False, extra_meta=meta)
         except OSError:
@@ -1421,6 +1488,7 @@ def _run_winupdate_chain_impl(ctx, resume=False, with_basic=False):
 
     # 사전 점검이 실행을 막으면 저장점을 만들거나 옮기지 않고 끝낸다.
     from core import env_preflight
+    selection = getattr(ctx, "selection", None)
     preflight = _wu_preflight(ctx)
     preflight_meta = {"summary": env_preflight.summary_for_report(preflight),
                       "items": preflight["items"], "environment": preflight["environment"],
@@ -1433,9 +1501,22 @@ def _run_winupdate_chain_impl(ctx, resume=False, with_basic=False):
         # 결합 실행은 기본 TC 결과로 기본 리포트도 쓰므로 실행 기록과 리포트에 범위를 남긴다.
         ctx.run_scope = "combined"
     stages = _combined_chain_stages() if with_basic else _wu_chain_stages()
-    stage_ids = [sid for _, sid, _ in stages] + list(WU_TAIL_STAGES)
-    identity = wu_chain.chain_identity(stage_ids)
+    tail_stages = WU_TAIL_STAGES
+    if selection:
+        ctx.run_scope = "selected"
+        stages = _selected_chain_stages(stages, selection)
+        tail_stages = tuple(sid for sid in WU_TAIL_STAGES if sid in selection["executed"])
+    stage_ids = [sid for _, sid, _ in stages] + list(tail_stages)
+    identity = wu_chain.chain_identity(stage_ids + (selection["requested"] if selection else []))
     path = wu_chain.checkpoint_path(ctx.root)
+    if selection:
+        path = os.path.join(os.path.dirname(path), f"winupdate_selected_{identity[:16]}.json")
+
+    def build_rows(lookup, live_extra=None):
+        if selection:
+            return winupdate.build_wu_results(lookup, live_extra=live_extra,
+                                              selected=selection["requested"])
+        return winupdate.build_wu_results(lookup, live_extra=live_extra)
     if resume:
         try:
             checkpoint = wu_chain.Checkpoint.load(path, identity,
@@ -1489,6 +1570,7 @@ def _run_winupdate_chain_impl(ctx, resume=False, with_basic=False):
                 tc_started = time.time()
                 produced, trip = wu_chain.run_stage(fn, ctx, stage_id, title, guarded=guarded,
                                                    before_kill=_wu_trip_evidence(ctx, stage_id))
+                produced = _selected_stage_results(produced, stage_id, selection)
                 if _user_stop_trip(trip):
                     # 저장점에 완료로 남기지 않는다. `--resume`이 이 단계부터 다시 실행한다.
                     results.extend(produced)
@@ -1527,7 +1609,10 @@ def _run_winupdate_chain_impl(ctx, resume=False, with_basic=False):
                 ctx.execution_incomplete = True
                 _finish_combined_basic(ctx, results)
             lookup = winupdate.lookup_from_results(results)
-            wu_results = winupdate.build_wu_results(lookup)
+            wu_results = build_rows(lookup)
+            if selection:
+                wu_results = user_stop_wu_rows(wu_results)
+                wu_results.append(wu_chain.result_from_dict(winupdate._view(aborted_precondition)))
             return _finish_winupdate(ctx, wu_results, elapsed,
                                      source_note=("기본+WU 결합 실행(전제 실패로 조기 중단)" if with_basic
                                                   else "전용 체인(전제 실패로 조기 중단)"),
@@ -1537,7 +1622,11 @@ def _run_winupdate_chain_impl(ctx, resume=False, with_basic=False):
         def finish_user_stop(live_extra=None):
             # 안전 중단(REQ-QA-002): 실행한 단계로 리포트를 만들고, 남은 WU TC는 미수행으로 남긴다.
             # 저장점은 그대로 두어 `--resume`으로 남은 단계부터 이어 갈 수 있다.
-            stopped = shutdown_viewer("사용자 안전 중단으로 run-winupdate 중단")
+            if getattr(ctx, 'viewer_path_conflict', None):
+                wu_chain.set_aside(checkpoint.path)
+            stopped = shutdown_viewer("Viewer 경로 충돌로 run-winupdate 중단"
+                                      if getattr(ctx, 'viewer_path_conflict', None)
+                                      else "사용자 안전 중단으로 run-winupdate 중단")
             print(f"  viewer-shutdown: {stopped}")
             spent = (datetime.now() - started).total_seconds() / 60
             if with_basic:
@@ -1546,7 +1635,7 @@ def _run_winupdate_chain_impl(ctx, resume=False, with_basic=False):
             # 중단된 단계의 합성 결과로 WU 항목을 FAIL/중복 BLOCKED로 만들지 않는다.
             for tc_id in interrupted_ids:
                 lookup.pop(tc_id, None)
-            stop_results = winupdate.build_wu_results(lookup, live_extra=live_extra)
+            stop_results = build_rows(lookup, live_extra=live_extra)
             stop_results = user_stop_wu_rows(stop_results, live_extra)
             if interrupted is not None:
                 stop_results.append(interrupted)
@@ -1556,8 +1645,7 @@ def _run_winupdate_chain_impl(ctx, resume=False, with_basic=False):
                               execution_mode="live", chain_completed=False, extra_meta=meta_extra())
             return USER_STOP_EXIT
 
-        if getattr(ctx, 'user_stop', None) or _user_stop_requested(
-                ctx, "WU09_USB", len(stages) + 1, len(stage_ids)):
+        if getattr(ctx, 'user_stop', None):
             return finish_user_stop()
 
         holder = {"ui": None, "usb": checkpoint.extra("usb")}
@@ -1579,71 +1667,78 @@ def _run_winupdate_chain_impl(ctx, resume=False, with_basic=False):
             ui = _prepare_wu_setting_ui(ctx, ui, holder["usb"])
             return [winupdate.run_setting_display(ctx, ui)]
 
-        engine_progress(ctx.root, os.environ.get('BELLALUN_QA_RUN'),
-                        "WU09_USB", len(stages) + 1, len(stage_ids))
-        if checkpoint.done("WU09_USB"):
-            reused.append("WU09_USB")
-            print("  [재개] WU09_USB: 저장점 결과 재사용")
-        else:
-            holder["usb"] = None
-            _produced, trip = wu_chain.run_stage(_usb_stage, ctx, "WU09_USB",
-                                                 "USB Export/Import", guarded=guarded,
-                                                 before_kill=_wu_trip_evidence(ctx, "WU09_USB"))
-            if _user_stop_trip(trip):
-                _user_stop_requested(ctx, "WU09_USB", len(stages) + 1, len(stage_ids), interrupted=True)
-                return finish_user_stop({"usb": {"drive": (holder["usb"] or {}).get("drive"),
-                                                 "blocked": trip["reason"], "kind": trip["kind"]},
-                                         "wu10": None})
-            if trip:
-                trips["WU09_USB"] = trip
-                holder["usb"] = {"drive": (holder["usb"] or {}).get("drive"),
-                                 "blocked": trip["reason"], "kind": trip["kind"]}
-                holder["ui"] = _wu_restart_after_trip(ctx, "WU09_USB", trip)
-            elif holder["usb"] is None:
-                holder["usb"] = {"drive": None, "error": "USB 단계가 결과 없이 끝났습니다."}
-            checkpoint.set_extra("usb", holder["usb"])
-            checkpoint.complete("WU09_USB", [], trip=trips.get("WU09_USB"))
+        if "WU09_USB" in tail_stages:
+            usb_index = len(stages) + 1
+            if _user_stop_requested(ctx, "WU09_USB", usb_index, len(stage_ids)):
+                return finish_user_stop()
+            engine_progress(ctx.root, os.environ.get('BELLALUN_QA_RUN'),
+                            "WU09_USB", usb_index, len(stage_ids))
+            if checkpoint.done("WU09_USB"):
+                reused.append("WU09_USB")
+                print("  [재개] WU09_USB: 저장점 결과 재사용")
+            else:
+                holder["usb"] = None
+                _produced, trip = wu_chain.run_stage(_usb_stage, ctx, "WU09_USB",
+                                                     "USB Export/Import", guarded=guarded,
+                                                     before_kill=_wu_trip_evidence(ctx, "WU09_USB"))
+                if _user_stop_trip(trip):
+                    _user_stop_requested(ctx, "WU09_USB", usb_index, len(stage_ids), interrupted=True)
+                    return finish_user_stop({"usb": {"drive": (holder["usb"] or {}).get("drive"),
+                                                     "blocked": trip["reason"], "kind": trip["kind"]},
+                                             "wu10": None})
+                if trip:
+                    trips["WU09_USB"] = trip
+                    holder["usb"] = {"drive": (holder["usb"] or {}).get("drive"),
+                                     "blocked": trip["reason"], "kind": trip["kind"]}
+                    holder["ui"] = _wu_restart_after_trip(ctx, "WU09_USB", trip)
+                elif holder["usb"] is None:
+                    holder["usb"] = {"drive": None, "error": "USB 단계가 결과 없이 끝났습니다."}
+                checkpoint.set_extra("usb", holder["usb"])
+                checkpoint.complete("WU09_USB", [], trip=trips.get("WU09_USB"))
         usb_outcome = holder["usb"]
 
         wu10_result = None
-        if (not checkpoint.done("TC_WindowsUpdate_10")
-                and _user_stop_requested(ctx, "TC_WindowsUpdate_10", len(stages) + 2, len(stage_ids))):
-            return finish_user_stop({"usb": usb_outcome, "wu10": None})
-        engine_progress(ctx.root, os.environ.get('BELLALUN_QA_RUN'),
-                        "TC_WindowsUpdate_10", len(stages) + 2, len(stage_ids))
-        if checkpoint.done("TC_WindowsUpdate_10"):
-            saved = checkpoint.results("TC_WindowsUpdate_10")
-            wu10_result = wu_chain.result_from_dict(saved[0]) if saved else None
-            reused.append("TC_WindowsUpdate_10")
-            print("  [재개] TC_WindowsUpdate_10: 저장점 결과 재사용")
-        else:
-            produced, trip = wu_chain.run_stage(
-                _wu10_stage, ctx, "TC_WindowsUpdate_10",
-                winupdate.WU_TITLES["TC_WindowsUpdate_10"], guarded=guarded,
-                before_kill=_wu_trip_evidence(ctx, "TC_WindowsUpdate_10"))
-            if _user_stop_trip(trip):
-                _user_stop_requested(ctx, "TC_WindowsUpdate_10", len(stages) + 2, len(stage_ids),
-                                     interrupted=True)
-                return finish_user_stop({"usb": usb_outcome, "wu10": produced[0] if produced else None})
-            if trip:
-                trips["TC_WindowsUpdate_10"] = trip
-            wu10_result = produced[0] if produced else None
-            if wu10_result is None:
-                wu10_result = TCResult("TC_WindowsUpdate_10",
-                                       winupdate.WU_TITLES["TC_WindowsUpdate_10"])
-                wu10_result.abort(0, "TC_WindowsUpdate_10 실행", "결과를 만들지 못했습니다.")
-            ctx.partial_results.append(wu10_result)
-            checkpoint.complete("TC_WindowsUpdate_10", [wu10_result],
-                                trip=trips.get("TC_WindowsUpdate_10"))
+        if "TC_WindowsUpdate_10" in tail_stages:
+            wu10_index = len(stages) + tail_stages.index("TC_WindowsUpdate_10") + 1
+            if (not checkpoint.done("TC_WindowsUpdate_10")
+                    and _user_stop_requested(ctx, "TC_WindowsUpdate_10", wu10_index, len(stage_ids))):
+                return finish_user_stop({"usb": usb_outcome, "wu10": None})
+            engine_progress(ctx.root, os.environ.get('BELLALUN_QA_RUN'),
+                            "TC_WindowsUpdate_10", wu10_index, len(stage_ids))
+            if checkpoint.done("TC_WindowsUpdate_10"):
+                saved = checkpoint.results("TC_WindowsUpdate_10")
+                wu10_result = wu_chain.result_from_dict(saved[0]) if saved else None
+                reused.append("TC_WindowsUpdate_10")
+                print("  [재개] TC_WindowsUpdate_10: 저장점 결과 재사용")
+            else:
+                produced, trip = wu_chain.run_stage(
+                    _wu10_stage, ctx, "TC_WindowsUpdate_10",
+                    winupdate.WU_TITLES["TC_WindowsUpdate_10"], guarded=guarded,
+                    before_kill=_wu_trip_evidence(ctx, "TC_WindowsUpdate_10"))
+                if _user_stop_trip(trip):
+                    _user_stop_requested(ctx, "TC_WindowsUpdate_10", wu10_index, len(stage_ids),
+                                         interrupted=True)
+                    return finish_user_stop({"usb": usb_outcome, "wu10": produced[0] if produced else None})
+                if trip:
+                    trips["TC_WindowsUpdate_10"] = trip
+                wu10_result = produced[0] if produced else None
+                if wu10_result is None:
+                    wu10_result = TCResult("TC_WindowsUpdate_10",
+                                           winupdate.WU_TITLES["TC_WindowsUpdate_10"])
+                    wu10_result.abort(0, "TC_WindowsUpdate_10 실행", "결과를 만들지 못했습니다.")
+                ctx.partial_results.append(wu10_result)
+                checkpoint.complete("TC_WindowsUpdate_10", [wu10_result],
+                                    trip=trips.get("TC_WindowsUpdate_10"))
 
         shutdown = shutdown_viewer("run-winupdate 종료")
         print(f"  viewer-shutdown: {shutdown}")
 
     elapsed = (datetime.now() - started).total_seconds() / 60
     lookup = winupdate.lookup_from_results(results)
-    wu_results = winupdate.build_wu_results(
+    wu_results = build_rows(
         lookup, live_extra={"usb": usb_outcome, "wu10": wu10_result})
-    note = (f"기본+WU 결합 실행, {elapsed:.1f}분" if with_basic
+    note = (f"WU TC 선택 실행, {elapsed:.1f}분" if selection else
+            f"기본+WU 결합 실행, {elapsed:.1f}분" if with_basic
             else f"전용 체인, {elapsed:.1f}분")
     if resume:
         note += f", 저장점에서 재개 {checkpoint.resume_count}회"
@@ -1844,6 +1939,9 @@ def _main():
         help="Windows Update 호환성 검증 체크리스트(TC_WindowsUpdate_01~13) 자동화. "
              "인자 없이 실행하면 필요한 TC만 순서대로 실제 실행하는 전용 체인이다.")
     winupdate_parser.add_argument(
+        "--select", default=None, metavar="TC[,TC...]",
+        help="선택한 WU TC와 필요한 선행 단계만 실행합니다. 예: wu04,wu05,wu07,wu09")
+    winupdate_parser.add_argument(
         "--from-regression", default=None, metavar="PATH",
         help="이미 끝난 전체 회귀 결과(Reports/Result_YYYYMMDD_HHMMSS.json)를 "
              "재실행 없이 WU 체크리스트로 변환한다. run-winupdate 전용 체인과 "
@@ -1908,6 +2006,7 @@ def _main():
     sync_parser.add_argument("--remove-task", action="store_true", help="예약 작업 삭제 명령을 보인다")
     sync_parser.add_argument("--apply", action="store_true", help="--install-task/--remove-task를 실제로 실행한다")
     for name in ('run-regression', 'run-winupdate', 'run-wu09'):
+        sub.choices[name].add_argument('--viewer-path-proof', help=argparse.SUPPRESS)
         sub.choices[name].add_argument('--restore-after', action=argparse.BooleanOptionalAction,
             default=None, help='이번 실행 후 원상복원 여부; --no-restore-after는 사전 백업만 보존')
     args = ap.parse_args()
@@ -1915,9 +2014,11 @@ def _main():
         ap.error("--with-basic은 이번 실행의 실시간 결과만 씁니다. --from-regression과 함께 쓸 수 없습니다.")
     args.selection = None
     if getattr(args, "select", None) is not None:
+        if getattr(args, "from_regression", None) or getattr(args, "with_basic", False):
+            ap.error("--select는 과거 결과 변환이나 기본+WU 결합 실행과 함께 쓸 수 없습니다.")
         from core import selection as regression_selection
         try:
-            args.selection = regression_selection.resolve(args.select.split(","))
+            args.selection = regression_selection.resolve(args.select.split(","), action=args.cmd)
         except ValueError as error:
             print(f"[FAIL] {error}")
             return 2
@@ -1943,12 +2044,15 @@ def _main():
                                  preset={k: v for k, v in preset.items() if v},
                                  probe_all=args.probe_options))
 
-    ctx = Context(args.config)
+    live_preserved = (args.cmd in {'run-regression', 'run-winupdate', 'run-wu09'}
+                      and not getattr(args, 'from_regression', None))
+    ctx = Context(args.config, **({'defer_data_root': True} if live_preserved else {}))
     # 사람의 취소는 계획 해시·백업·서비스 중지보다 먼저 처리한다.
     if args.cmd in {'run-winupdate', 'run-wu09'} and not getattr(args, 'from_regression', None):
-        from core.run_preparation import confirm_cli
+        from core.run_preparation import confirm_cli, requires_usb_for
         try:
-            if not confirm_cli(args.cmd, prepared=args.prepared):
+            if not confirm_cli(args.cmd, prepared=args.prepared,
+                               requires_usb=requires_usb_for(args.cmd, args.selection)):
                 return 2
         except ValueError as error:
             print(error)
@@ -1962,9 +2066,37 @@ def _main():
         tc_basis.capture(ctx, "windows_update" if wu else "basic")
         if wu and getattr(args, "with_basic", False):
             tc_basis.capture(ctx, "basic")
-    if args.cmd in {'run-regression', 'run-winupdate', 'run-wu09'} and not getattr(args, 'from_regression', None):
+    if live_preserved:
+        if not _confirm_viewer_data_path(ctx, getattr(args, 'viewer_path_proof', None)):
+            return 2
+        ctx.capture_live_attention = True
         return _execute_preserved(ctx, args)
     return _dispatch(ctx, args)
+
+
+def _confirm_viewer_data_path(ctx, supplied):
+    from core.viewer_data_path import discover, revalidate
+
+    configured = getattr(ctx, 'configured_data_dir', ctx.cfg.get('data_dir'))
+    if supplied:
+        try:
+            proof = json.loads(supplied)
+        except (TypeError, ValueError):
+            print('[BLOCKED] Viewer 데이터 경로 확인 기록을 읽을 수 없습니다.')
+            return False
+        proof = revalidate(proof, configured_root=configured)
+    else:
+        proof = discover(configured)
+    if proof['status'] != 'confirmed':
+        print(f"[BLOCKED] Viewer 데이터 경로 확인 필요 — {proof['reason']}")
+        return False
+    if not supplied and os.path.normcase(os.path.normpath(proof['root'])) != os.path.normcase(os.path.normpath(configured or '')):
+        print(f"[BLOCKED] 설정된 경로 {configured}와 감지된 경로 {proof['root']}가 다릅니다. 실행 화면에서 경로를 확인하세요.")
+        return False
+    ctx.cfg['data_dir'] = proof['root']
+    ctx.viewer_data_path = proof
+    print(f"[OK] Viewer 데이터 경로: {proof['root']}")
+    return True
 
 
 def _execute_preserved(ctx, args):
@@ -1972,10 +2104,14 @@ def _execute_preserved(ctx, args):
     from types import SimpleNamespace
     from core.execution_session import execution_session
     from bellalunauto.runplan import build_plan
+    selected = getattr(args, 'selection', None)
+    if selected:
+        ctx.run_scope, ctx.selection = 'selected', selected
     ctx.execution_plan = build_plan(SimpleNamespace(workspace=Path(ctx.root),
         resource_dir=Path(ctx.resource_root)), ctx.cfg, args.cmd,
+        **({'viewer_data_path': ctx.viewer_data_path} if getattr(ctx, 'viewer_data_path', None) else {}),
         **({'combined': True} if getattr(args, 'with_basic', False) else {}),
-        **({'selected': args.selection['executed']} if getattr(args, 'selection', None) else {}))
+        **({'selected': selected} if selected else {}))
     ctx.execution_fingerprint = ctx.execution_plan['execution_fingerprint']
     choice = getattr(args, 'restore_after', None)
     if choice is not None:
@@ -2215,9 +2351,10 @@ def _dispatch(ctx, args):
         return _run_winupdate_from_regression(ctx, args.from_regression)
 
     if args.cmd in {'run-winupdate', 'run-wu09'} and not getattr(args, 'preparation_confirmed', False):
-        from core.run_preparation import confirm_cli
+        from core.run_preparation import confirm_cli, requires_usb_for
         try:
-            if not confirm_cli(args.cmd, prepared=args.prepared):
+            if not confirm_cli(args.cmd, prepared=args.prepared,
+                               requires_usb=requires_usb_for(args.cmd, getattr(args, 'selection', None))):
                 return 2
         except ValueError as error:
             print(error)
@@ -2437,6 +2574,7 @@ def _dispatch(ctx, args):
             from core import wu_chain
             produced, trip = wu_chain.run_stage(fn, ctx, tc_id, title, guarded=guarded,
                                                 before_kill=_wu_trip_evidence(ctx, tc_id))
+            produced = _selected_stage_results(produced, tc_id, selection)
             results.extend(produced)
             if _user_stop_trip(trip):
                 # 진행 중인 TC는 BLOCKED(사용자 안전 중단)로 남기고 바로 리포트·원상복원으로 간다.

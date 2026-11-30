@@ -85,6 +85,24 @@ def _report_evidence(rows):
                             yield value
 
 
+def _verified_attention_evidence(rows, evidence_root, run_id):
+    folder = evidence_root / 'attention' / run_id
+    for row in rows:
+        for check in row.get('checks') or ():
+            capture = check.get('attention_evidence')
+            if not isinstance(capture, dict):
+                continue
+            value = capture.get('evidence')
+            if capture.get('kind') != 'at-verdict' or not isinstance(value, str) or not value:
+                continue
+            try:
+                path = Path(value).resolve()
+            except (OSError, ValueError):
+                continue
+            if path.parent == folder and path.suffix.lower() == '.png' and file_matches(path, capture):
+                yield path
+
+
 def collect_gui_result(result, workspace, command, out_dir, record_path):
     """Collect only the artifacts attributed to this completed run by the engine."""
     workspace = Path(workspace)
@@ -122,10 +140,12 @@ def collect_gui_result(result, workspace, command, out_dir, record_path):
                 'resumed', 'resume_count', 'reused_stages', 'stage_trips', 'checkpoint')
                 if key in meta})
             evidence_root = (workspace / 'Evidence').resolve()
-            for item in _report_evidence(source.get('results') or []):
+            rows = source.get('results') or []
+            for item in _report_evidence(rows):
                 evidence = (workspace / item).resolve()
                 if evidence.is_relative_to(evidence_root) and evidence.is_file():
                     paths.append(evidence)
+            paths.extend(_verified_attention_evidence(rows, evidence_root, run_id))
     result['snapshot'] = snapshot_files(workspace, paths, Path(out_dir) / 'snapshots' / command)
     result['completed'] = bool(report and result.get('log') and result['snapshot']['verified'])
     return result

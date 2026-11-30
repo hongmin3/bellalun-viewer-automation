@@ -95,13 +95,24 @@ def _step_context(meta, tc_id, step):
 
 def _results_payload(results, meta):
     """JSON 판정 바로 옆에도 사람이 읽을 기준 Step을 붙인다."""
+    from . import attention_evidence
+
     payload = []
     for result in results:
         item = result.as_dict()
         if basis := (meta.get("tc_basis") or {}).get(result.tc_id):
             item["tc_basis"] = basis
-        for check in item["checks"]:
-            check.update(_step_context(meta, result.tc_id, check.get("step")))
+        for check, original in zip(item["checks"], result.checks):
+            if original.status in (FAIL, MANUAL, BLOCKED):
+                guidance = attention_evidence.guidance(result, original, meta)
+                check["attention"] = guidance
+                step = guidance["checklist_step"]
+            else:
+                step = original.step
+            if step is not None:
+                check.update(_step_context(meta, result.tc_id, step))
+            else:
+                check.update(step_description="", source_expected_result="")
         payload.append(item)
     return payload
 
@@ -123,7 +134,7 @@ def step_label(step):
 
 class Check:
     def __init__(self, step, title, status, expected="", actual="", note="",
-                 blocks_verdict=None, reading_evidence=None):
+                 blocks_verdict=None, reading_evidence=None, attention_evidence=None):
         self.step = step
         self.title = title
         self.status = status
@@ -144,6 +155,8 @@ class Check:
         #: OCR 판독 대조표(REQ-REPORT-002): 칸별 기대 텍스트·캡처·판독. 판정에는 쓰지 않는다.
         from . import reading_evidence as _reading
         self.reading_evidence = reading_evidence if _reading.valid(reading_evidence) else None
+        self.attention_evidence = attention_evidence if isinstance(attention_evidence, dict) else None
+        self.observation_evidence = None
 
     def as_dict(self):
         data = {
@@ -159,8 +172,14 @@ class Check:
             data["blocks_verdict"] = bool(self.blocks_verdict)
         if self.interrupted_step is not None:
             data["interrupted_step"] = self.interrupted_step
+        if self.interrupted:
+            data["interrupted"] = True
         if self.reading_evidence:
             data["reading_evidence"] = self.reading_evidence
+        if self.attention_evidence:
+            data["attention_evidence"] = self.attention_evidence
+        if self.observation_evidence:
+            data["observation_evidence"] = self.observation_evidence
         data["recorded_at"] = self.recorded_at
         return data
 
@@ -224,7 +243,7 @@ class TCResult:
 
     # --- 등록 헬퍼 -----------------------------------------------------
     def add(self, step, title, status, expected="", actual="", note="",
-            stop=True, blocks_verdict=None, reading_evidence=None):
+            stop=True, blocks_verdict=None, reading_evidence=None, capture_attention=True):
         """판정 하나를 기록한다.
 
         `stop=False` 는 **중단 신호를 내지 않는다.** `abort()` 와 `run.py` 의
@@ -243,6 +262,9 @@ class TCResult:
                                  blocks_verdict=blocks_verdict,
                                  reading_evidence=reading_evidence))
         check = self.checks[-1]
+        if capture_attention and status in (FAIL, MANUAL):
+            from .attention_evidence import capture
+            check.attention_evidence = capture(check)
         if (status == FAIL and stop and self.stop_on_fail
                 and not self._stopped):
             self._stopped = True
@@ -322,6 +344,9 @@ class TCResult:
                         "실행 가드의 안전성 판단을 따른다. 남은 Step 은 '미수행(FAIL)'로 "
                         "채워진다 — 제품 결함 판정이 아니라 수행하지 못한 것이다.")
         check.interrupted = True
+        evidence = getattr(exc, "evidence", None)
+        if isinstance(evidence, dict):
+            check.observation_evidence = evidence
         observer = _abort_observer.get()
         if observer is not None:
             observer(self, exc)
@@ -532,6 +557,8 @@ def user_actions(results, checklist=None):
     자동화 내부 단계 이름이 아니라 체크리스트의 Step 번호·수행 절차·기대 결과를 앞에
     두고, 자동화가 남긴 원인은 참고로만 붙인다. SKIP(이 환경의 확인 대상 아님)은 넣지 않는다.
     """
+    from . import attention_evidence
+
     actions = []
     for r in results:
         # 미수행 채움 행은 판정 기록(WU 변환·게이트)에 그대로 두고, 중단 Step 과 겹치는
@@ -552,7 +579,12 @@ def user_actions(results, checklist=None):
             else:
                 kind = {FAIL: ACTION_FAIL, MANUAL: ACTION_MANUAL,
                         BLOCKED: ACTION_BLOCKED}[c.status]
-            source = _step_context({"checklist": checklist or {}}, r.tc_id, step)
+            document = {"checklist": checklist or {}}
+            linked = attention_evidence.guidance(r, c, document)["checklist_step"]
+            if r.tc_id.startswith("TC_WindowsUpdate_"):
+                # WU 재사용 단계에는 별도 원본 번호가 있다. 근거가 있는 번호만 사용한다.
+                step = linked if linked is not None else 0
+            source = _step_context(document, r.tc_id, step)
             # 수동·수행 불가는 비고가 이유이고, 실패는 실제값이 원인이다.
             detail = (c.note if c.status != FAIL and c.note else c.actual) or c.note
             reference = "" if kind == ACTION_NOT_RUN else _one_line(
@@ -685,6 +717,8 @@ def write_reports(results, out_dir, run_name=None, meta=None):
        "report_title": "...",        # HTML <h1> — 생략 시 기본기능 문구
        "source_doc": "...xlsx", "source_sheet": "..."}  # HTML 기준 문서 줄
     """
+    from .attention_evidence import common_issues
+
     os.makedirs(out_dir, exist_ok=True)
     meta = meta or {}
     stamp = run_name or datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -696,6 +730,7 @@ def write_reports(results, out_dir, run_name=None, meta=None):
         json.dump({"generated": datetime.now().isoformat(timespec="seconds"),
                    "meta": meta,
                    "user_actions": user_actions(results, meta.get("checklist")),
+                   "attention_groups": common_issues(results),
                    "results": _results_payload(results, meta)}, f,
                   ensure_ascii=False, indent=2, default=str)
 
@@ -846,6 +881,15 @@ def _render_html(results, meta, siblings=None):
         P.append(f"<p>시작 전 막힌 TC {not_started}개</p>")
     if padded:
         P.append(f"<p>중단 뒤 미실행 Step {padded}개</p>")
+    from . import attention_evidence
+    repeated_issues = attention_evidence.common_issues(results)
+    if repeated_issues:
+        P.append("<aside class='failure-card'><h3>공통 확인 사항</h3><ul>")
+        for item in repeated_issues:
+            ids = item["tc_ids"]
+            P.append(f"<li><b>{e(item['label'])}</b> · 영향 TC {len(ids)}개 · 기록 "
+                     f"{item['observations']}건 · {e(', '.join(ids))}<br>{e(item['next_action'])}</li>")
+        P.append("</ul></aside>")
     summary_rows_start = len(P)
     if summary["rows"]:
         P.append("<table class='fails'><tr><th>결과</th><th>TC</th><th>멈춘 곳(Step · 확인 항목)</th>"
@@ -1023,6 +1067,39 @@ def _render_html(results, meta, siblings=None):
             return ''
         review_panel[0] = False
         return manual_review.panel_html(results, [result_keys[id(r)] for r in results], (meta or {}).get('run_id'))
+
+    def attention_location(r, c, guidance):
+        number = guidance["checklist_step"]
+        location = " · ".join(filter(None, [
+            guidance["checklist_file"], ", ".join(guidance["checklist_cells"]),
+            f"Step {number}" if number is not None else "대응 단계 미확정",
+        ]))
+        blocks = [f"<p class='k'><b>체크리스트</b> {e(location)}</p>",
+                  "<p class='k'><b>자동화 기록 위치</b> " + e(guidance["automation_tc"])
+                  + " · " + e(step_label(c.step)) + "</p>"]
+        capture = c.attention_evidence or {}
+        target = capture.get("evidence")
+        if capture.get("kind") == "at-verdict" and isinstance(target, str) and target:
+            url = e(_file_url(target), quote=True)
+            label = "판정 시점 제품 창"
+            if capture.get("captured_at"):
+                label += " · " + str(capture["captured_at"])
+            blocks.append(f"<figure><a href='{url}'><img src='{url}' "
+                          "alt='판정 시점 제품 창' loading='lazy' style='max-width:min(560px,100%)'></a>"
+                          f"<figcaption>{e(label)}</figcaption></figure>")
+        else:
+            if capture.get("capture_error"):
+                blocks.append(f"<p class='note'>{e(capture['capture_error'])}</p>")
+            if r.evidence:
+                blocks.append(f"<p><a href='#{e(result_keys[id(r)])}'>판정 시점 캡처 미확보 · "
+                              "TC 상세의 별도 참고 자료 확인</a></p>")
+            elif c.status == FAIL:
+                blocks.append("<p class='note'>판정 시점 제품 창을 확보하지 못했습니다.</p>")
+        if c.observation_evidence:
+            blocks.append("<p><b>원본 조회 오류</b></p>" + view.render_value(c.observation_evidence))
+        blocks.append("<p><b>다음 확인</b> " + e(guidance["next_action"]) + "</p>")
+        return ''.join(blocks)
+
     if fails:
         P.append(f"<section id='failures' class='failure-panel'><h2>실패 항목 {len(fails)}건 — 원인</h2>")
         P.append(take_panel())
@@ -1031,7 +1108,9 @@ def _render_html(results, meta, siblings=None):
                  "실패의 결과일 수 있다.</div>")
         known = _known_defects() or {}
         for r, c in fails:
-            source = _step_context(meta, r.tc_id, c.step)
+            guidance = attention_evidence.guidance(r, c, meta)
+            source = (_step_context(meta, r.tc_id, guidance["checklist_step"])
+                      if guidance["checklist_step"] is not None else {})
             has_known = any((r.tc_id, check.title) in known for check in r.checks if check.status == FAIL)
             kind = classify_fail(r.tc_id, {'title': c.title, 'actual': c.actual}, has_known, known)
             annotation = {'known': '등록된 알려진 제품 결함', 'cascade': '앞선 실패로 미수행된 연쇄 기록',
@@ -1040,11 +1119,12 @@ def _render_html(results, meta, siblings=None):
                      + e(r.tc_id) + '</a> · ' + e(r.title) + '</h3><p>'
                      + view.render_badge(c.status, annotation) + ' Step ' + e(step_label(c.step))
                      + ' · ' + e(c.title) + '</p>')
-            if source['step_description']:
+            P.append(attention_location(r, c, guidance))
+            if source.get('step_description'):
                 P.append('<p class="k">수행 절차: ' + e(source['step_description']) + '</p>')
             P.append('<div class="comparison"><div><h3>합격 기준 / 기대값</h3>'
                      + (('<p class="k">기준: ' + e(source['source_expected_result']) + '</p>')
-                        if source['source_expected_result'] else '')
+                        if source.get('source_expected_result') else '')
                      + view.render_value(c.expected) + '</div><div class="actual"><h3>확인 결과 / 실제값</h3>'
                      + view.render_value(c.actual) + '</div></div>' + _reading_html(c)
                      + '<p><b>기록된 판정 근거</b> '
@@ -1077,10 +1157,17 @@ def _render_html(results, meta, siblings=None):
                 # Step마다 묶어 사람 확인 반영(REQ-REPORT-003)이 그 Step의 판독 카드만 바꾸게 한다.
                 P.append('<div class="manual-step"><p>' + view.render_badge(c.status) + ' Step '
                          + e(step_label(c.step)) + ' · ' + e(c.title) + '</p>')
+                if c.status in (MANUAL, BLOCKED):
+                    guidance = attention_evidence.guidance(r, c, meta)
+                    P.append(attention_location(r, c, guidance))
+                    if guidance["checklist_step"] is not None:
+                        source = _step_context(meta, r.tc_id, guidance["checklist_step"])
+                        if source["step_description"] or source["source_expected_result"]:
+                            P.append("<p class='k'>" + e(" · ".join(filter(None, source.values()))) + "</p>")
                 P.append('<div class="comparison"><div><h3>확인할 기준 / 기대값</h3>'
                          + view.render_value(c.expected) + '</div><div class="actual"><h3>자동화가 확인한 것</h3>'
                          + view.render_value(c.actual) + '</div></div>' + _reading_html(c) + review_box(r, c))
-                if c.status == MANUAL and not c.reading_evidence:
+                if c.status == MANUAL and not c.reading_evidence and not c.attention_evidence:
                     if r.evidence:
                         P.append(f"<p><a href='#{e(result_keys[id(r)])}'>TC 상세의 화면과 증거 파일</a></p>")
                     else:

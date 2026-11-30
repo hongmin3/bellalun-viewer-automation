@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 from datetime import datetime
+import json
 import os
 from pathlib import Path, PureWindowsPath
 import queue
@@ -453,7 +454,9 @@ class RunController:
         self.record = None
         if action in {"run-regression", "run-winupdate"}:
             from core.run_preparation import validate_preparation
-            validate_preparation(action, (plan or {}).get('preparation_checked', []))
+            usb = (plan or {}).get('changes', {}).get('usb', {}).get('enabled')
+            validate_preparation(action, (plan or {}).get('preparation_checked', []),
+                                 **({'requires_usb': usb} if usb is not None else {}))
             from .runs import GUI_VERIFICATION_RUN_ID, RunRecord
             run_id = os.environ.pop(GUI_VERIFICATION_RUN_ID, None)
             self.record = RunRecord.create(self.layout.workspace, action, plan or {}, consent=True, run_id=run_id)
@@ -462,6 +465,12 @@ class RunController:
             arguments = command_arguments(self.layout, action, stop_file=self.stop_path)
             if action == 'run-winupdate':
                 arguments.append('--prepared')
+            selection = (plan or {}).get('selection')
+            if isinstance(selection, dict):
+                arguments += ['--select', ','.join(selection['requested'])]
+            proof = (plan or {}).get('viewer_data_path')
+            if proof:
+                arguments += ['--viewer-path-proof', json.dumps(proof, ensure_ascii=True, separators=(',', ':'))]
             if self.record:
                 arguments = ['--run-id', self.record.data['run_id']] + arguments
             self.start_argv(child_command(arguments))

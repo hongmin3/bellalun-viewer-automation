@@ -111,10 +111,23 @@ def completed_report_data(data, command, scope=None):
     if not isinstance(data, dict) or command not in {'run-regression', 'run-winupdate'}:
         return False
     if scope == 'selected' or report_scope(data) == 'selected':
-        meta = data.get('meta')
-        return (scope == 'selected' and command == 'run-regression' and report_scope(data) == 'selected'
-                and meta.get('chain_completed') is True and isinstance(data.get('results'), list)
-                and bool((meta.get('selection') or {}).get('executed')))
+        meta = data.get('meta') or {}
+        if (scope != 'selected' or report_scope(data) != 'selected'
+                or meta.get('chain_completed') is not True
+                or meta.get('presentation_only') or meta.get('human_review')
+                or meta.get('report_role') in ('presentation', 'human_reviewed')):
+            return False
+        selection = meta.get('selection')
+        rows = data.get('results')
+        if not isinstance(selection, dict) or not isinstance(rows, list) or not selection.get('executed'):
+            return False
+        requested = selection.get('requested') or []
+        if command == 'run-winupdate':
+            return (meta.get('execution_mode') == 'live'
+                    and isinstance(requested, list) and bool(requested)
+                    and [row.get('tc_id') for row in rows if isinstance(row, dict)] == requested)
+        return not any(
+            isinstance(tc_id, str) and tc_id.startswith('TC_WindowsUpdate_') for tc_id in requested)
     raw_meta = data.get('meta')
     meta = {} if raw_meta is None else raw_meta
     rows = data.get('results', [])

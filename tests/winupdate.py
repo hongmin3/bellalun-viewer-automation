@@ -181,12 +181,23 @@ def _copy_checks(wu_result, view, basis_label, only_steps=None, exclude_keys=Non
             continue
         if not other_fail_exists and _is_cascading_abort(check):
             continue
-        wu_result.add(
+        projected = wu_result.add(
             step, f"[{tc_id}] {check.get('title')}",
-            check.get("status"), expected=check.get("expected"),
-            actual=check.get("actual"), note=check.get("note"), stop=False,
-            blocks_verdict=check.get("blocks_verdict"))
+            check.get("status"), expected=check.get("expected_data", check.get("expected")),
+            actual=check.get("actual_data", check.get("actual")), note=check.get("note"), stop=False,
+            blocks_verdict=check.get("blocks_verdict"), reading_evidence=check.get("reading_evidence"),
+            capture_attention=False)
+        if check.get("recorded_at"):
+            projected.recorded_at = check["recorded_at"]
+        projected.interrupted = check.get("interrupted") is True
+        projected.interrupted_step = check.get("interrupted_step")
+        projected.attention_evidence = check.get("attention_evidence")
+        projected.observation_evidence = check.get("observation_evidence")
         copied += 1
+    if copied:
+        for path in view.get("evidence") or ():
+            if isinstance(path, str) and path not in wu_result.evidence:
+                wu_result.attach(path)
     return copied
 
 
@@ -320,6 +331,14 @@ def _wu_09(lookup, usb_outcome, policy=None):
     r = TCResult("TC_WindowsUpdate_09", WU_TITLES["TC_WindowsUpdate_09"])
     wf09 = lookup.get("TC_Basic_WorkFlow_09")
     _copy_checks(r, wf09, "TC_Basic_WorkFlow_09")
+    imported = (usb_outcome or {}).get("import")
+    imported = imported if isinstance(imported, dict) else {}
+    collected = imported.get("evidence")
+    completion = imported.get("completion")
+    if completion is None and isinstance(collected, dict):
+        completion = collected.get("completion")
+    if isinstance(completion, dict) and isinstance(completion.get("evidence"), str):
+        r.attach(completion["evidence"])
     usb_blocks = usb_skip_blocks_verdict(policy)
     # CD SKIP 은 판정을 막지 않는다(blocks_verdict=False). 무인 실행에서 공디스크·버너를
     # 보장할 수 없어 사용자가 CD 경로를 자동화 대상에서 뺐다. WU_09 판정은 USB 매체
@@ -346,7 +365,7 @@ def _wu_09(lookup, usb_outcome, policy=None):
     elif usb_outcome.get("error"):
         r.add(0, "USB Export/Import", FAIL,
              expected="USB 드라이브로 Export 후 되읽기 Import",
-             actual={key: usb_outcome[key] for key in ("error", "errors", "export", "cleanup")
+             actual={key: usb_outcome[key] for key in ("error", "errors", "export", "import", "cleanup")
                      if key in usb_outcome}, stop=False,
              note=f"드라이브 {usb_outcome.get('drive')} 실행 중 예외 발생.")
     elif usb_outcome.get("drive") is None:
@@ -481,27 +500,21 @@ def _wu_13():
     return r
 
 
-def build_wu_results(lookup, live_extra=None, usb_policy=None):
-    """13개 WU TCResult 를 만든다. `run()`/`from_regression()` 공유 진입점.
+def build_wu_results(lookup, live_extra=None, usb_policy=None, selected=None):
+    """전체 또는 선택한 WU TCResult를 만든다.
 
     두 경로가 같은 함수를 쓰므로 USB 미확인 표시 정책도 같게 적용된다.
     """
     live_extra = live_extra or {}
-    results = [
-        _wu_01(lookup),
-        _wu_02(lookup),
-        _wu_03(lookup),
-        _wu_04(lookup),
-        _wu_05(lookup),
-        _wu_06(lookup),
-        _wu_07(lookup),
-        _wu_08(lookup),
-        _wu_09(lookup, live_extra.get("usb"), usb_policy),
-        _wu_10(live_extra.get("wu10")),
-        _wu_11(lookup),
-        _wu_12(),
-        _wu_13(),
-    ]
+    builders = {
+        1: _wu_01, 2: _wu_02, 3: _wu_03, 4: _wu_04, 5: _wu_05,
+        6: _wu_06, 7: _wu_07, 8: _wu_08,
+        9: lambda items: _wu_09(items, live_extra.get("usb"), usb_policy),
+        10: lambda _: _wu_10(live_extra.get("wu10")),
+        11: _wu_11, 12: lambda _: _wu_12(), 13: lambda _: _wu_13(),
+    }
+    results = [build(lookup) for number, build in builders.items()
+               if selected is None or f"TC_WindowsUpdate_{number:02}" in selected]
     if (usb_policy or USB_UNVERIFIED_POLICY) == "flag":
         for result in results:
             label = usb_unverified(result)
@@ -666,6 +679,11 @@ def run_usb_export_import(ctx, ui, patient_id="DATA_FLOW_MWL_01"):
     try:
         drive = usb_media.find_usb_drive()
         result["drive"] = drive
+        saved_usb = (getattr(ctx, "preservation_roots", None) or {}).get("usb")
+        if saved_usb is not None:
+            if not drive or Path(drive) != Path(saved_usb).parent:
+                return {"drive": drive, "kind": "usb_changed",
+                        "blocked": "보존 당시 USB 드라이브와 현재 드라이브가 다릅니다."}
         if drive is None:
             return {"drive": None}
         # Guarded cleanup rejects path escapes, links/junctions and traversal

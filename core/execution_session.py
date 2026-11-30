@@ -142,7 +142,8 @@ def execution_session(ctx, action):
         raise ValueError('이번 실행의 원상복원 여부를 선택하세요: --restore-after 또는 --no-restore-after')
     run_id = run_id or datetime.now().strftime('%Y%m%d-%H%M%S-') + uuid.uuid4().hex[:8]
     roots = roots_from_config(ctx.cfg)
-    if action in {'run-winupdate', 'run-wu09'}:
+    from core.run_preparation import requires_usb_for
+    if requires_usb_for(action, getattr(ctx, 'selection', None)):
         from core.usb_media import find_usb_drive
         usb = find_usb_drive()
         if not usb:

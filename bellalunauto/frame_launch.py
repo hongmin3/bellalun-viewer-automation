@@ -7,6 +7,8 @@ PC별 설정, 수동 검토와 공유 ZIP 범위 선택은 공용 화면을 쓴�
 """
 from __future__ import annotations
 
+import json
+
 import os
 from pathlib import Path
 
@@ -14,6 +16,7 @@ from core import frame_ui as ui
 
 TARGETS = (('run-regression', '기본기능 체크리스트'), ('run-winupdate', 'Windows Update 체크리스트'))
 TARGET_LABEL = dict(TARGETS)
+SELECT_TARGETS = {'select-basic': 'run-regression', 'select-wu': 'run-winupdate'}
 STATUS_LABEL = {'completed': '자동 실행 완료', 'stopped': '중단', 'abnormal': '비정상 종료',
                 'uac_cancelled': 'UAC 취소 — 시험 시작 안 함', 'running': '실행 중'}
 HOME_LINES = (
@@ -88,29 +91,70 @@ def inspection_rows(items, config_errors=()):
     return sorted(rows, key=lambda row: order.get(row['level'], 3))
 
 
-def inspect_data(items, config_errors=()):
+def inspect_data(items, config_errors=(), *, path_blocked=False):
     rows = inspection_rows(items, config_errors)
     problems = sum(1 for row in rows if row['level'] == 'bad')
     if config_errors:
         headline = {'text': f'시작 전에 해결할 문제 {problems}개 — PC별 설정을 먼저 채우세요.', 'level': 'bad'}
+    elif path_blocked:
+        headline = {'text': 'Viewer 데이터 경로를 먼저 확인하세요.', 'level': 'bad'}
     elif problems:
         headline = {'text': f'확인할 문제 {problems}개 — 해결하지 않으면 시험이 환경 점검에서 멈출 수 있습니다.',
                     'level': 'warn'}
     else:
         headline = {'text': '시작할 수 있습니다. 실행할 체크리스트를 고르세요.', 'level': 'ok'}
-    blocked = bool(config_errors)
+    blocked = bool(config_errors) or path_blocked
     targets = [ui.button(key, label, primary=(index == 0), enabled=not blocked, target=True)
                for index, (key, label) in enumerate(TARGETS)]
+    targets.extend(ui.button(key, TARGET_LABEL[action] + ' TC 선택', enabled=not blocked, target=True)
+                   for key, action in SELECT_TARGETS.items())
     return ui.inspect(product_label(), '준비 점검', headline, rows, targets,
                       [ui.button('reinspect', '다시 점검'), ui.button('settings', 'PC별 설정'),
                        ui.button('home', '처음으로')])
+
+
+def selection_data(action, resource_dir=None):
+    from core.selection import BASIC_CASE_IDS, WU_CASE_IDS
+    from tests.winupdate import WU_TITLES
+
+    wu = action == 'run-winupdate'
+    cases = WU_CASE_IDS if wu else BASIC_CASE_IDS
+    titles = WU_TITLES if wu else {}
+    if not wu and resource_dir:
+        try:
+            entries = json.loads((Path(resource_dir) / 'automation_scope.json').read_text(encoding='utf-8'))
+            titles = {row['tc_id']: row['title'] for row in entries if row.get('title')}
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    toggles = [{'key': case, 'value': False,
+                'label': f"{case} · {titles[case]}" if case in titles else case}
+               for case in cases]
+    return ui.confirm(product_label(), TARGET_LABEL[action] + ' TC 선택',
+                      ['실행할 TC를 한 개 이상 선택하세요. 필수 선행 단계는 실행 전 확인 화면에 표시합니다.'],
+                      [{'key': 'selection_ack', 'label': '선택한 TC를 확인했습니다.'}],
+                      '선택 확인', toggles=toggles)
+
+
+def path_facts(plan):
+    proof = plan.get('viewer_data_path')
+    if not proof:
+        return []
+    root = proof['root']
+    configured = proof.get('configured')
+    facts = ['Viewer 데이터 경로: ' + (f'{configured} → {root}' if configured and configured != root else root)]
+    evidence = proof.get('evidence') or {}
+    if evidence.get('log_path') and evidence.get('event_at'):
+        facts.append(f"경로 확인 근거: {evidence['event_at']} Viewer 이벤트 · {evidence['log_path']}")
+    return facts
 
 
 def confirm_data(plan):
     from core.run_preparation import preparation_items
     from .runplan import format_plan
     action = plan['action']
-    checks = [{'key': item['key'], 'label': item['label']} for item in preparation_items(action)]
+    usb = plan.get('changes', {}).get('usb', {}).get('enabled')
+    checks = [{'key': item['key'], 'label': item['label']}
+              for item in preparation_items(action, **({'requires_usb': usb} if usb is not None else {}))]
     checks.append({'key': 'agree', 'label': '위 변경에 동의합니다'})
     facts = [f"실행할 체크리스트: {TARGET_LABEL.get(action, action)}",
              '시험 동안 Bellalun Viewer와 관련 서비스가 여러 번 다시 시작됩니다. 마우스·키보드를 쓰지 마세요.',
@@ -119,17 +163,24 @@ def confirm_data(plan):
                'label': '시험 종료 후 DB·변경 대상 파일을 실행 전 상태로 복원 (이번 실행만)',
                'note': '복원은 매 실행 기본 선택이며 이번 실행에서 해제할 수 있습니다. 원상복원을 해제하면 '
                        'DB의 영상 참조를 보존하기 위해 생성 이미지 자동 삭제도 하지 않습니다.'}
-    return ui.confirm(product_label(), '실행 전 확인 — 데이터 변경 동의', facts, checks, '동의하고 시작',
-                      details=format_plan(plan), toggles=[restore])
+    toggles = [restore]
+    proof = plan.get('viewer_data_path')
+    if proof and proof['root'] != proof.get('configured'):
+        toggles.append({'key': 'save_viewer_path', 'value': False,
+                        'label': '감지된 경로를 이 PC 설정에 저장'})
+    return ui.confirm(product_label(), '실행 전 확인 — 데이터 변경 동의', facts + path_facts(plan),
+                      checks, '동의하고 시작', details=format_plan(plan), toggles=toggles)
 
 
 def apply_consent(plan, answer):
     """동의 화면의 답을 실행 계획에 옮긴다. 모든 필수 확인이 없으면 ValueError."""
     from core.run_preparation import preparation_complete, validate_preparation
     checked = [key for key in answer.get('checked') or [] if key != 'agree']
-    if 'agree' not in (answer.get('checked') or []) or not preparation_complete(plan['action'], checked):
+    usb = plan.get('changes', {}).get('usb', {}).get('enabled')
+    usb_options = {'requires_usb': usb} if usb is not None else {}
+    if 'agree' not in (answer.get('checked') or []) or not preparation_complete(plan['action'], checked, **usb_options):
         raise ValueError('모든 확인 항목을 체크해야 시작할 수 있습니다.')
-    validate_preparation(plan['action'], checked)
+    validate_preparation(plan['action'], checked, **usb_options)
     plan['preparation_checked'] = checked
     plan['restore_after'] = bool((answer.get('toggles') or {}).get('restore_after', True))
     return plan
@@ -431,8 +482,17 @@ def launch(layout, workspace_chosen=False, show=ui.show):
                 secondary(action)
             continue
         if screen == 'inspect':
-            items = diagnostics(layout)
-            data = inspect_data(items, gui.validate_config(controller.config))
+            from core.viewer_data_path import discover
+
+            proof = discover(controller.config.get('data_dir'))
+            path_ok = proof['status'] == 'confirmed'
+            config = ({**controller.config, 'data_dir': proof['root']}
+                      if path_ok else controller.config)
+            path_row = {'name': 'Viewer 데이터 경로', 'ok': path_ok,
+                        'detail': ' · '.join(path_facts({'viewer_data_path': proof})) if path_ok else proof['reason'],
+                        'fix': 'Viewer를 열고 다시 점검하세요. 경로 후보에 접근할 수 있는지도 확인하세요.'}
+            items = [*diagnostics(layout), path_row]
+            data = inspect_data(items, gui.validate_config(config), path_blocked=not path_ok)
             if first_run:
                 data['heading'] = '준비 점검 — 이 PC의 설정을 자동으로 찾아 저장했습니다'
                 first_run = False
@@ -444,14 +504,29 @@ def launch(layout, workspace_chosen=False, show=ui.show):
                 screen = 'home'
             elif action in TARGET_LABEL:
                 screen = 'confirm'
-                notice = action
+                notice, selected = action, None
+            elif action in SELECT_TARGETS:
+                from core.selection import resolve
+                notice = SELECT_TARGETS[action]
+                picked = show(selection_data(notice, layout.resource_dir))
+                if picked.get('action') == 'start':
+                    choices = [key for key, enabled in (picked.get('toggles') or {}).items() if enabled]
+                    try:
+                        selected = resolve(choices, action=notice)
+                    except ValueError as error:
+                        notify('TC 선택을 확인하세요', str(error))
+                    else:
+                        screen = 'confirm'
             elif action != 'reinspect':
                 secondary(action)
             continue
         if screen == 'confirm':
             from .runplan import build_plan
             try:
-                plan = build_plan(layout, controller.config, notice)
+                if proof['status'] != 'confirmed':
+                    screen = 'inspect'
+                    continue
+                plan = build_plan(layout, config, notice, selected=selected, viewer_data_path=proof)
             except (OSError, ValueError, RuntimeError) as error:
                 notify('실행 계획을 만들지 못했습니다', gui.secret_redactor(controller.config)(str(error)))
                 screen = 'inspect'
@@ -462,6 +537,14 @@ def launch(layout, workspace_chosen=False, show=ui.show):
                 continue
             try:
                 apply_consent(plan, answer)
+                if (answer.get('toggles') or {}).get('save_viewer_path'):
+                    from core.viewer_data_path import revalidate
+                    from .runtime import save_config
+                    checked_proof = revalidate(proof, configured_root=controller.config.get('data_dir'))
+                    if checked_proof['status'] != 'confirmed':
+                        raise ValueError(checked_proof['reason'])
+                    save_config(layout, config)
+                    controller.config = config
                 controller.start(notice, consent=True, plan=plan)
             except (OSError, ValueError, RuntimeError) as error:
                 notify('시험을 시작하지 못했습니다', gui.secret_redactor(controller.config)(str(error)))

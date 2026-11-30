@@ -69,7 +69,7 @@ def _backup_identity(path, database):
     return row
 
 
-def build_plan(layout, config, action, combined=False, selected=None):
+def build_plan(layout, config, action, combined=False, selected=None, viewer_data_path=None):
     """실제 선택 경로의 자료와 설정을 읽어 JSON으로 저장 가능한 계획을 만든다.
 
     파일 날짜는 UTC, sha256은 실제 파일 전체의 해시다. 누락/조회 실패는
@@ -83,7 +83,10 @@ def build_plan(layout, config, action, combined=False, selected=None):
     # 기본+WU 결합 실행(REQ-SPEEDUP-001)은 WU로 실행하고 기본 전체의 기준 상태 복원을 쓴다.
     combined = bool(combined) and action == 'run-winupdate'
     # 선택 회귀(REQ-SPEEDUP-002)는 기본 전체와 같은 보존·복원을 쓰고 실행 단계만 줄인다.
-    selected = list(selected) if selected and action == 'run-regression' else None
+    if selected and not isinstance(selected, dict):
+        selected = list(selected) if action == 'run-regression' else None
+    usb = action in {'run-winupdate', 'run-wu09'} and (
+        not isinstance(selected, dict) or selected.get('usb', True))
     cfg = bundled_config(config, layout.resource_dir)
     baseline = Path(source_dir(SimpleNamespace(cfg=cfg, root=str(layout.workspace))))
     asset_version = None
@@ -105,11 +108,13 @@ def build_plan(layout, config, action, combined=False, selected=None):
     plan = {
         'action': action,
         'label': ('기본기능+Windows Update 결합 수행' if combined else
-                  '기본기능 선택 수행(영향 TC+smoke)' if selected else labels[action]),
+                  ('Windows Update TC 선택 실행' if action == 'run-winupdate'
+                   else '기본기능 선택 수행(영향 TC+smoke)') if selected else labels[action]),
         'viewer': {'path': viewer, 'version': version},
         'sql': {'instance': cfg.get('sql_server', '.\\BELLALUN'),
                 'service': cfg.get('sql_service_name', 'MSSQL$BELLALUN')},
         'databases': list(DATABASES),
+        'data_dir': cfg.get('data_dir'),
         'baseline': {'path': str(baseline), 'asset_version': asset_version,
                      'files': [_backup_identity(baseline / (db + '.bak'), db) for db in DATABASES]},
         'changes': {
@@ -124,7 +129,7 @@ def build_plan(layout, config, action, combined=False, selected=None):
                                 if action == 'run-regression' or combined else
                                 'XIPL TC에서 필요한 TEST_* 시험 파라미터 사본을 준비합니다.')},
             'dicom': 'MWL/Storage/Print DICOM 서버를 Viewer에 등록하고 연결합니다.',
-            'usb': {'enabled': action in {'run-winupdate', 'run-wu09'}, 'folder': EXPORT_FOLDER,
+            'usb': {'enabled': usb, 'folder': EXPORT_FOLDER,
                     'policy': f'선택 USB의 {EXPORT_FOLDER} 폴더에 있는 기존 파일을 삭제한 뒤 내보내기/가져오기에 사용합니다.'},
         },
         'recovery_policy': [
@@ -135,6 +140,8 @@ def build_plan(layout, config, action, combined=False, selected=None):
             f'원상복원을 선택하지 않으면 USB {EXPORT_FOLDER}에서 삭제한 기존 파일은 복구하지 않습니다. 선택하면 검증된 사전 사본으로 복원합니다.',
         ],
     }
+    if viewer_data_path:
+        plan['viewer_data_path'] = viewer_data_path
     if combined:
         plan['run_scope'] = 'combined'
     if selected:
@@ -172,6 +179,15 @@ def format_plan(plan):
         status = {'missing': '파일 없음', 'unreadable': '읽기 실패'}.get(row['status'], '')
         lines.append(f"  {row['database']}.bak: 날짜(UTC) {row['modified_at'] or '확인 불가'} · "
                      f"SHA-256 {(row['sha256'] or '')[:12] or '확인 불가'} {status}".rstrip())
+    if plan.get('data_dir'):
+        lines.append(f"Viewer 데이터 보존·복원 경로: {plan['data_dir']}")
+    selection = plan.get('selection')
+    if isinstance(selection, dict):
+        for label, key in (('선택한 TC', 'requested'), ('추가된 선행 단계', 'dependencies'),
+                           ('기본 확인', 'smoke'), ('실행 순서', 'executed')):
+            values = selection.get(key, [])
+            if values:
+                lines.append(label + ': ' + ' → '.join(values))
     screen = changes['display']
     lines.extend(['', '바뀌는 것:', changes['database'], changes['sql_service'],
                   '제품 서비스 중지·시작: ' + ', '.join(changes['app_services']),

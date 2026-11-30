@@ -39,6 +39,8 @@ HTML 보고서는 VXvue와 같은 양식으로 결론·시간·실패·수동 �
 결과 HTML의 복잡한 실제값은 펼쳐서 항목별로 읽을 수 있습니다. WF14의 전후 페이지·목록 수집 시간을 기록합니다. 별도 빌드 EXE의 WF14 단독 실행은 [단독 검증 기록](docs/wf14-single-validation.md), 이전1.0.3 전체 실행의 실패·HTML 확인은 [당시 설치판 검증](docs/ocr-release-validation.md)에 구분합니다. 속도 개선 입증은 남아 있습니다.
 
 실행 화면의 **기본기능 체크리스트 자동화 수행** 또는 **Windows Update 체크리스트 자동화 수행**을 선택하면 해당 체크리스트만 수행합니다. 대상 Viewer·SQL·DB·Baseline 판과 변경·복구 범위를 확인한 뒤 직접 동의합니다.
+같은 준비 점검에서 **기본기능 TC 선택** 또는 **Windows Update TC 선택**을 열면 원하는 TC와 필요한 선행 단계만 실행합니다. WU09가 포함된 선택에 USB를 준비합니다. Viewer의 실제 로그에서 확인한 데이터 경로를 실행 전 확인 화면에서 검토할 수 있습니다. 최근 로그가 없으면 Viewer를 열고 다시 점검합니다.
+
 탐색기나 바로가기에서는 프로그램 창만 열도록 GUI 실행 파일로 빌드합니다. PowerShell에서 CLI를 사용할 때는 `& 'C:\Program Files\BellalunAuto\BellalunAuto.exe' --version | Out-Default`처럼 파이프로 호출해 출력과 종료를 기다립니다.
 실행 번호별 진행·보고서는 `C:\BellalunAuto\Runs\<run_id>
 un.json`에 연결됩니다. 자동 실행이 끝나면

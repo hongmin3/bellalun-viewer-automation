@@ -8,8 +8,10 @@ import os
 import sys
 import tempfile
 import unittest
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import patch
+import pytest
 
 import run
 from core import automation_health as health
@@ -49,12 +51,26 @@ class ResolveTests(unittest.TestCase):
         self.assertEqual(picked["executed"][-3:], [
             "TC_Basic_WorkFlow_02", "TC_Basic_WorkFlow_03", "TC_Basic_WorkFlow_14"])
 
-    def test_xipl_individual_id_maps_to_whole_stage(self):
-        for name in ("TC_XIPL_compatibility_04", "xipl", "xipl-04", "XIPL04"):
+    def test_xipl_individual_id_selects_one_tc(self):
+        for name in ("TC_XIPL_compatibility_04", "xipl-04", "XIPL04"):
             picked = selection.resolve([name])
-            self.assertEqual(picked["requested"], ["TC_XIPL_compatibility"], name)
-            self.assertEqual(picked["executed"][-1], "TC_XIPL_compatibility")
+            self.assertEqual(picked["requested"], ["TC_XIPL_compatibility_04"], name)
+            self.assertEqual(picked["executed"][-1], "TC_XIPL_compatibility_04")
             self.assertIn("TC_Basic_WorkFlow_02", picked["executed"])
+        self.assertEqual(selection.resolve(["xipl"])["executed"][-1], "TC_XIPL_compatibility")
+
+    def test_wu_selection_includes_only_required_work_and_usb(self):
+        picked = selection.from_arguments(["run-winupdate", "--select=wu04,wu07"])
+        self.assertEqual(picked["requested"], ["TC_WindowsUpdate_04", "TC_WindowsUpdate_07"])
+        self.assertEqual(picked["xipl"], [2, 4, 6])
+        self.assertFalse(picked["usb"])
+        self.assertIn("TC_Basic_WorkFlow_05", picked["executed"])
+        self.assertIn("TC_Basic_WorkFlow_06", picked["executed"])
+        self.assertNotIn("TC_Basic_WorkFlow_09", picked["executed"])
+        self.assertTrue(selection.resolve(["wu09"], action="run-winupdate")["usb"])
+        for manual in ("wu01", "wu12", "wu13"):
+            with self.assertRaises(ValueError):
+                selection.resolve([manual], action="run-winupdate")
 
     def test_smoke_only_selection_has_no_extra_dependencies(self):
         picked = selection.resolve(["install02"])
@@ -98,6 +114,78 @@ class ChainTests(unittest.TestCase):
         full = run._regression_scope_skips(ctx, [], None)
         self.assertTrue(any(r.tc_id == "TC_Basic_QC_01" for r in full))
         self.assertEqual(run._regression_scope_skips(ctx, [], selection.resolve(["wf04"])), [])
+
+
+@pytest.mark.parametrize("requested, expected_xipl, expected_tail", [
+    (["wu04", "wu05", "wu07", "wu09"], [2, 3, 4, 6, 7], ["WU09_USB"]),
+    (["wu04"], [2, 4, 6], []),
+    (["wu10"], [], ["TC_WindowsUpdate_10"]),
+])
+def test_selected_wu_chain_and_report_scope(tmp_path, monkeypatch, requested, expected_xipl, expected_tail):
+    from bellalunauto.app import completed_report
+    from core import flows, wu_chain
+    from tests import winupdate, xipl_flows
+
+    picked = selection.resolve(requested, action="run-winupdate")
+    ctx = SimpleNamespace(cfg={}, root=str(tmp_path), db=object(), selection=picked,
+                          evidence_root=tmp_path, execution_fingerprint="stable")
+    xipl_calls, calls, finished = [], [], []
+
+    def passing(tc_id):
+        row = TCResult(tc_id, "실행 결과")
+        row.add(1, "시험 단계", PASS)
+        return row
+
+    def invoke(fn, ctx, tc_id, title, **_):
+        calls.append(tc_id)
+        if tc_id in ("WU09_USB", "TC_WindowsUpdate_10", "TC_XIPL_compatibility_subset"):
+            return fn(ctx), None
+        return [passing(tc_id)], None
+
+    def xipl(ctx, session, numbers):
+        xipl_calls.extend(numbers)
+        return [passing(selection.XIPL_CASE_IDS[n - 1]) for n in numbers]
+
+    def finish(ctx, rows, *_, **kwargs):
+        finished.extend(row.tc_id for row in rows)
+        report = {"results": [row.as_dict() for row in rows],
+                  "meta": {**run._execution_meta(ctx), "chain_completed": kwargs["chain_completed"]}}
+        (tmp_path / "Result_WindowsUpdate_fixture.json").write_text(json.dumps(report), encoding="utf-8")
+        return 0
+
+    monkeypatch.delenv("BELLALUN_STOP_FILE", raising=False)
+    monkeypatch.delenv("BELLALUN_QA_RUN", raising=False)
+    monkeypatch.setattr(run, "_wu_preflight", lambda ctx: {
+        "blocked": False, "items": [], "environment": {}, "fingerprint": {}})
+    monkeypatch.setattr("core.env_preflight.summary_for_report", lambda _: {})
+    monkeypatch.setattr(wu_chain, "run_stage", invoke)
+    monkeypatch.setattr(wu_chain, "keep_awake", nullcontext)
+    monkeypatch.setattr(run, "recover_viewer_after_termination", lambda *args: None)
+    monkeypatch.setattr(run, "shutdown_viewer", lambda *args: {})
+    monkeypatch.setattr(run, "_finish_winupdate", finish)
+    monkeypatch.setattr(xipl_flows, "_prepare", lambda ctx: object())
+    monkeypatch.setattr(xipl_flows, "run_xipl_sequence", xipl)
+    monkeypatch.setattr(flows, "cold_start", lambda *args, **kwargs: (object(), {}))
+    monkeypatch.setattr(winupdate, "run_usb_export_import", lambda *args: {"drive": None})
+    monkeypatch.setattr(winupdate, "run_setting_display", lambda *args: passing("TC_WindowsUpdate_10"))
+
+    assert run._run_winupdate_chain(ctx) == 0
+    assert xipl_calls == expected_xipl
+    assert [tc for tc in calls if tc in selection.WU_TAIL_STAGES] == expected_tail
+    assert finished == picked["requested"]
+    assert not os.path.exists(wu_chain.checkpoint_path(tmp_path))
+    assert len(list((tmp_path / "work").glob("winupdate_selected_*.json"))) == 1
+    assert completed_report(tmp_path, "run-winupdate", 0, scope="selected")["tc_count"] == len(requested)
+    assert completed_report(tmp_path, "run-winupdate", 0) is None
+
+
+def test_basic_single_xipl_uses_only_selected_function(monkeypatch):
+    from tests import xipl_flows
+    picked = selection.resolve(["xipl04"])
+    monkeypatch.setattr(xipl_flows, "_prepare", lambda ctx: pytest.fail("XIPL04는 자체 검사 사용"))
+    monkeypatch.setattr(xipl_flows, "run_xipl_sequence", lambda ctx, session, numbers: numbers)
+    fn, _, _ = run._selected_chain_stages(run._basic_chain_stages(), picked)[-1]
+    assert fn(SimpleNamespace()) == [4]
 
 
 class CliTests(unittest.TestCase):
@@ -280,7 +368,7 @@ def test_selected_cli_run_completes_and_cleans_generated_image(tmp_path, monkeyp
     monkeypatch.setattr(run, "_dispatch", dispatch)
     args = SimpleNamespace(cmd="run-regression", restore_after=True, selection=picked)
     assert run._execute_preserved(ctx, args) == 0
-    assert plans == [{"selected": picked["executed"]}]
+    assert plans == [{"selected": picked}]
     final = json.loads((Path(ctx.reports_root) / "Result_fixture.json").read_text(encoding="utf-8"))
     assert final["meta"]["run_scope"] == "selected"
     assert final["meta"]["restoration"]["status"] == "verified"
